@@ -83,6 +83,8 @@ var
   ev: TKeyEvent;
   me: TMouseEvent;
 begin
+  // less
+  WaitForSystemEvent(1000);
   ev := GetNextKeyEvent;
   try
     if (ev <> 0) and Assigned(OnKeyPress) then
@@ -112,7 +114,7 @@ begin
     ProcessMessages;
     if Terminated then
       Exit;
-    Sleep(25);
+    //Sleep(25);
     {$WARNINGS OFF}
     CurCall := GetTickCount;
     {$WARNINGS ON}
