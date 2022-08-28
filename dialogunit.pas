@@ -9,8 +9,8 @@ uses
   Types, Classes, SysUtils, Video, Keyboard, Mouse, Math, EventUnit;
 
 const
-  NumVERSION = '0.9';
-  VERSION = '$VER: MCAmiga 0.9 (06.08.2020)';
+  NumVERSION = '1.0';
+  VERSION = '$VER: MCAmiga 1.0 (28.08.2022)';
 
 type
                 //yes     no,    yes to All    No to all      Abort   None
