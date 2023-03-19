@@ -52,6 +52,7 @@ cp MCAmiga.info Release/MCAmiga/powerpc-morphos/MCAmiga.info
 rm -f MCAmiga
 # AmigaOS4
 fpc4os4.sh -B -dRELEASE -FUlib MCAmiga.pas
+powerpc-amiga-strip MCAmiga
 mkdir Release/MCAmiga/powerpc-amiga
 cp Release/MCAmiga.info Release/MCAmiga/powerpc-amiga.info
 cp MCAmiga Release/MCAmiga/powerpc-amiga
