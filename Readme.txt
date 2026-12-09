@@ -127,6 +127,7 @@ History:
 ########
 
 1.0
+- Pascal Highlighter for viewer
 - faster redrawing (define area of screen to update, new FPC feature, needs latest FPC)
 - clock with seconds (possible because of faster redrawing)
 - RUNSTACK TollType to set stacksize for starting external programs

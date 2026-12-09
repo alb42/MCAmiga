@@ -3,7 +3,7 @@ program MCAmiga;
 uses
   ATHreads,
   workbench, icon, AppWindowUnit, Intuition,
-  Types, SysUtils, Video, mouse, keyboard, Classes,
+  Types, SysUtils, Video, mouse, keyboard, Classes, Math,
   {$if defined(Amiga68k) or defined(MorphOS) or defined(AROS)}
   xad, xadarchive,
   {$endif}
@@ -62,10 +62,7 @@ begin
     // special handling of the Bottom F Key Menu, if visible
     if (Me.y = ScreenHeight - 1) and DefShowMenu then
     begin
-      if ShowClock then
-        Len := ScreenWidth div 11
-      else
-        Len := ScreenWidth div 10;
+      Len := ScreenWidth div 10;
       case Me.x div Len of
         0:begin //F1
             ShowHelp;
@@ -287,13 +284,11 @@ begin
     // we have a new FAST clearscreen, there for we can do that here
     ClearScreen;
     // let the panels resize
-    Left.Resize(Rect(0, 0, (ScreenWidth div 2) - 1, ScreenHeight - 1));
-    Right.Resize(Rect((ScreenWidth div 2), 0, ScreenWidth - 1, ScreenHeight - 1));
-
-    if Assigned(ClassToPaint) then
-      ClassToPaint.Paint
-    else
+    if Assigned(Left) and Assigned(Right) then
     begin
+      Left.Resize(Rect(0, 0, (ScreenWidth div 2) - 1, ScreenHeight - 1));
+      Right.Resize(Rect((ScreenWidth div 2), 0, ScreenWidth - 1, ScreenHeight - 1));
+
       Left.Update(False);
       Right.Update(False);
     end;
@@ -428,6 +423,8 @@ var
   Diffmode: Boolean;
   ViewMode: Boolean;
 begin
+  Left := nil;
+  Right := nil;
   Diffmode := False;
   ViewMode := False;
   if ParamCount > 0 then
@@ -441,128 +438,127 @@ begin
       Viewmode := True;
     end;
   end;
-
   LockScreenUpdate;
-  // defaults are available on every amiga style system
-  LeftDefaultPath := 'sys:';
-  RightDefaultPath := 'ram:';
-  // get prefs from tooltypes
-  GetSettings;
-  // connect Events
-  OnKeyPress := @KeyEvent;
-  OnMouseEvent := @MouseEvent;
-  OnResize := @ResizeEvent;
-  OnIdle := @IdleEvent;
-  OnDropItem := @DropEvent;
-  // Check Video size, set fullscreen if needed
-  Mode.Col := 0;
-  Video.GetVideoMode(Mode);
-  if FullScreen then
-    Mode.color := False;
-  Video.SetVideoMode(Mode);
-  //
-  if Intuition.IntuitionBase^.ActiveScreen^.BitMap.Depth < 3 then
-    SetLowColormode(True);
-  // create Main Panels, and link them together
-  Left := TFileList.Create(Rect(0, 0, (ScreenWidth div 2) - 1, ScreenHeight - 1));
-  Right := TFileList.Create(Rect((ScreenWidth div 2), 0, ScreenWidth - 1, ScreenHeight - 1));
-  Left.OtherSide := Right;
-  Right.OtherSide := Left;
-  // src and dest for easier handling
-  Src := Left;
-  Dest := Right;
-  // set the path for both panels -> both will load these and redraw
-  Left.CurrentPath := LeftDefaultPath;
-  Right.CurrentPath := RightDefaultPath;
+  try
+    // defaults are available on every amiga style system
+    LeftDefaultPath := 'sys:';
+    RightDefaultPath := 'ram:';
+    // get prefs from tooltypes
+    GetSettings;
+    // connect Events
+    OnKeyPress := @KeyEvent;
+    OnMouseEvent := @MouseEvent;
+    OnResize := @ResizeEvent;
+    OnIdle := @IdleEvent;
+    OnDropItem := @DropEvent;
+    // Check Video size, set fullscreen if needed
+    Mode.Col := 0;
+    Video.GetVideoMode(Mode);
+    if FullScreen then
+      Mode.color := False;
+    Video.SetVideoMode(Mode);
+    //
+    if VideoWindow^.WScreen^.RastPort.BitMap^.Depth < 3 then
+      SetLowColormode(True);
+    // create Main Panels, and link them together
+    Left := TFileList.Create(Rect(0, 0, (ScreenWidth div 2) - 1, ScreenHeight - 1));
+    Right := TFileList.Create(Rect((ScreenWidth div 2), 0, ScreenWidth - 1, ScreenHeight - 1));
+    Left.OtherSide := Right;
+    Right.OtherSide := Left;
+    // src and dest for easier handling
+    Src := Left;
+    Dest := Right;
+    // set the path for both panels -> both will load these and redraw
+    Left.CurrentPath := LeftDefaultPath;
+    Right.CurrentPath := RightDefaultPath;
 
-  // nasty hack to make FullScreen work
-  if FullScreen then
-  begin
-    // I don't know how big the char ist
-    // luckyly there is a video call translating the real to video coords
-    // so we can claculate back
-    x := 1;
-    y := 1;
-    VideoFontHeight := 16;
-    TranslateToCharXY(100, 100, x,y);
-    if y > 0 then
-      VideoFontHeight := 100 div y;
-    // start resize to the new calculated screen size
-    ResizeEvent(VideoWindow^.GZZWidth div 8, VideoWindow^.GZZHeight div VideoFontHeight);
-    // strangely the opened video screen is not active
-    ActivateWindow(VideoWindow);
-  end;
-
-  if not DefWinSize.IsEmpty then
-    Intuition.ChangeWindowBox(VideoWindow, DefWinSize.Left, DefWinSize.Top, DefWinSize.Width, DefWinSize.Height);
-
-  if Diffmode then
-  begin
-    if (ParamCount = 3) and FileExists(ParamStr(2)) and FileExists(ParamStr(3)) then
+    // nasty hack to make FullScreen work
+    if FullScreen then
     begin
-      UnlockScreenUpdate;
-      with TDiffViewer.Create do
+      // I don't know how big the char ist
+      // luckyly there is a video call translating the real to video coords
+      // so we can claculate back
+      x := 1;
+      y := 1;
+      VideoFontHeight := 16;
+      TranslateToCharXY(100, 100, x,y);
+      if y > 0 then
+        VideoFontHeight := 100 div y;
+      // start resize to the new calculated screen size
+      ResizeEvent(VideoWindow^.GZZWidth div 8, VideoWindow^.GZZHeight div VideoFontHeight);
+      // strangely the opened video screen is not active
+      ActivateWindow(VideoWindow);
+    end;
+
+    if not DefWinSize.IsEmpty then
+      Intuition.ChangeWindowBox(VideoWindow, DefWinSize.Left, DefWinSize.Top, DefWinSize.Width, DefWinSize.Height);
+
+    if Diffmode then
+    begin
+      if (ParamCount = 3) and FileExists(ParamStr(2)) and FileExists(ParamStr(3)) then
       begin
-        try
-          Execute(ParamStr(2), PAramStr(3));
-        except
-          on E:Exception do
-            ShowMessage('Error load files to compare: '#10 + e.Message);
+        UnlockScreenUpdate;
+        with TDiffViewer.Create do
+        begin
+          try
+            Execute(ParamStr(2), PAramStr(3));
+          except
+            on E:Exception do
+              ShowMessage('Error load files to compare: '#10 + e.Message);
+          end;
+          Free;
         end;
-        Free;
-      end;
+      end
+      else
+        writeln('MCAmiga diff viewer usage: ' + ExtractFileName(ParamStr(0)) + ' diff <file1> <file2>');
+    end
+    else
+    if Viewmode then
+    begin
+      if (ParamCount = 2) and FileExists(ParamStr(2)) then
+      begin
+        UnlockScreenUpdate;
+        FileViewer(ParamStr(2));
+      end
+      else
+        writeln('MCAmiga viewer usage: ' + ExtractFileName(ParamStr(0)) + ' view <file1>');
     end
     else
     begin
-      writeln('MCAmiga diff viewer usage: ' + ExtractFileName(ParamStr(0)) + ' diff <file1> <file2>');
-    end;
-  end
-  else
-  if Viewmode then
-  begin
-    if (ParamCount = 2) and FileExists(ParamStr(2)) then
-    begin
+      // all done lets draw
       UnlockScreenUpdate;
-      FileViewer(ParamStr(2));
-    end
-    else
-    begin
-      writeln('MCAmiga viewer usage: ' + ExtractFileName(ParamStr(0)) + ' view <file1>');
+      UpdateScreen(True);
+
+      Right.ActiveElement := 0;
+      Left.IsActive := True;
+
+      // Activate the App Window
+      MakeAppWindow;
+      // run the main event cycle
+      RunApp;
+      // Application is closed, remove everything
+      DestroyAppWindow;
     end;
-  end
-  else
-  begin
-
-    // all done lets draw
-    UnlockScreenUpdate;
-    UpdateScreen(True);
-
-    Right.ActiveElement := 0;
-    Left.IsActive := True;
-
-    // Activate the App Window
-    MakeAppWindow;
-    // run the main event cycle
-    RunApp;
-    // Application is closed, remove everything
-    DestroyAppWindow;
-  end;
   //
-  Left.Free;
-  Right.Free;
+  finally
+    Left.Free;
+    Right.Free;
+  end;
 end;
 
 begin
   InitVideo;
   InitMouse;
   InitKeyboard;
+  try
+    Video.SetWindowTitle('MyCommander Amiga ' + NumVERSION, Copy(VERSION, 6, 12));
 
-  Video.SetWindowTitle('MyCommander Amiga ' + NumVERSION, Copy(VERSION, 6, 12));
+    StartMe;
+  finally
+    DoneKeyboard;
+    DoneMouse;
+    DoneVideo;
 
-  StartMe;
-
-  DoneKeyboard;
-  DoneMouse;
-  DoneVideo;
+  end;
 end.
 

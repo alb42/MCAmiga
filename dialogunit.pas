@@ -5,7 +5,7 @@ unit dialogunit;
 interface
 
 uses
-  Utility, AmigaDos, FileListUnit, Intuition,
+  Utility, AmigaDos, FileListUnit, Intuition, strutils,
   Types, Classes, SysUtils, Video, Keyboard, Mouse, Math, EventUnit;
 
 const
@@ -278,9 +278,12 @@ procedure ShowHelp;
 begin
   with TShowMessage.Create do
   begin
-    Text := HelpText;
-    Execute;
-    Free;
+    try
+      Text := HelpText;
+      Execute;
+    finally
+      Free;
+    end;
   end;
 end;
 
@@ -288,9 +291,12 @@ procedure ShowViewHelp;
 begin
   with TShowMessage.Create do
   begin
-    Text := HelpViewText;
-    Execute;
-    Free;
+    try
+      Text := HelpViewText;
+      Execute;
+    finally
+      Free;
+    end;
   end;
 end;
 
@@ -298,9 +304,12 @@ procedure ShowMessage(AText: string);
 begin
   with TShowMessage.Create do
   begin
-    Text := AText;
-    Execute;
-    Free;
+    try
+      Text := AText;
+      Execute;
+    finally
+      Free;
+    end;
   end;
 end;
 
@@ -308,9 +317,12 @@ procedure NonWaitMessage(AText: string);
 begin
   with TNonWaitMessage.Create do
   begin
-    Text := AText;
-    Execute;
-    Free;
+    try
+      Text := AText;
+      Execute;
+    finally
+      Free;
+    end;
   end;
 end;
 
@@ -318,10 +330,14 @@ procedure ShowTools(SrcPanel, DestPanel: TFileList);
 begin
   With TToolsMenu.Create do
   begin
-    SrcP := SrcPanel;
-    DestP := DestPanel;
-    Execute;
-    Free;
+    try
+      SrcP := SrcPanel;
+      DestP := DestPanel;
+      Execute;
+    finally
+      Free;
+    end;
+
   end;
 end;
 
@@ -329,9 +345,12 @@ function AskQuestion(AText: string): Boolean;
 begin
   with TAskQuestion.Create do
   begin
-    Text := AText;
-    Result := Execute = mrOk;
-    Free;
+    try
+      Text := AText;
+      Result := Execute = mrOk;
+    finally
+      Free;
+    end;
   end;
 end;
 
@@ -339,9 +358,12 @@ function AskMultipleQuestion(AText: string): TDialogResult;
 begin
   with TAskMultipleQuestion.Create do
   begin
-    Text := AText;
-    Result := Execute;
-    Free;
+    try
+      Text := AText;
+      Result := Execute;
+    finally
+      Free;
+    end;
   end;
 end;
 
@@ -349,13 +371,16 @@ function AskForName(AText: String; var ANewname: String; UseAsName: Boolean = Tr
 begin
   with TAskForName.Create do
   begin
-    Text := AText;
-    NewName := ANewName;
-    AsName := UseAsName;
-    Result := Execute = mrOK;
-    if Result then
-      ANewName := NewName;
-    Free;
+    try
+      Text := AText;
+      NewName := ANewName;
+      AsName := UseAsName;
+      Result := Execute = mrOK;
+      if Result then
+        ANewName := NewName;
+    finally
+      Free;
+    end;
   end;
 end;
 
@@ -363,13 +388,16 @@ function AskForNumber(AText: string; var ANewNumber: Integer): Boolean;
 begin
   with TAskForNumber.Create do
   begin
-    Text := AText;
-    NewName := '';
-    HexNumber := False;
-    Result := Execute = mrOK;
-    if Result then
-      Result := TryStrToInt(NewName, ANewNumber);
-    Free;
+    try
+      Text := AText;
+      NewName := '';
+      HexNumber := False;
+      Result := Execute = mrOK;
+      if Result then
+        Result := TryStrToInt(NewName, ANewNumber);
+    finally
+      Free;
+    end;
   end;
 end;
 
@@ -377,13 +405,16 @@ function AskForHexNumber(AText: string; var HexString: string): Boolean;
 begin
   with TAskForNumber.Create do
   begin
-    Text := AText;
-    NewName := HexString;
-    HexNumber := True;
-    Result := Execute = mrOK;
-    if Result then
-      HexString := NewName;
-    Free;
+    try
+      Text := AText;
+      NewName := HexString;
+      HexNumber := True;
+      Result := Execute = mrOK;
+      if Result then
+        HexString := NewName;
+    finally
+      Free;
+    end;
   end;
 end;
 
@@ -433,7 +464,7 @@ begin
   if AskForName('Enter program name to start file with', Progline, False) then
   begin
     NonWaitMessage('Start ' + ExtractFileName(ProgLine));
-    s := IncludeTrailingPathDelimiter(SrcP.CurrentPath) + SrcP.ActiveEntry.Name;
+    s := IncludeTrailingPathDelimiter(SrcP.CurrentPath) + IfThen(Assigned(SrcP.ActiveEntry), SrcP.ActiveEntry.Name);
     if FullScreen then
       WBenchToFront;
     SystemTags(PChar(Progline + ' "' + s + '"'), [TAG_END]);
@@ -489,13 +520,19 @@ var
   end;
 
 begin
+  PG := nil;
+  Arc := nil;
   if DestP.InArchive then
   begin
     ShowMessage('Unpack archive to archive not supported');
     Exit;
   end;
+  if not Assigned(SrcP.ActiveEntry) then
+  begin
+    ShowMessage('No Source selected');
+    Exit;
+  end;
   s := IncludeTrailingPathDelimiter(SrcP.CurrentPath) + SrcP.ActiveEntry.Name;
-  Arc := nil;
   ArcClass := GetArchiver(s);
   if Assigned(ArcClass) then
   begin
@@ -520,6 +557,7 @@ begin
           ShowMessage(E.Message);
       end;
     finally
+      PG.Free;
       DestP.Update(True);
       Arc.Free;
     end;
@@ -545,6 +583,11 @@ var
   Diff: TDiffViewer;
   s1, s2: string;
 begin
+  if not Assigned(SrcP.ActiveEntry) or not Assigned(DestP.ActiveEntry) then
+  begin
+    ShowMessage('No files selected to compare');
+    Exit;
+  end;
   Diff := TDiffViewer.Create;
   try
     s1 := IncludeTrailingPathDelimiter(SrcP.CurrentPath) + SrcP.ActiveEntry.Name;
@@ -614,6 +657,7 @@ end;
 
 constructor TToolsMenu.Create;
 begin
+  inherited;
   AddToolsEntry('Open new shell window', @ShellEvent);
   AddToolsEntry('Pack selected with lha', @LhaPackEvent);
   AddToolsEntry('Pack selected with lzx', @lzxPackEvent);
@@ -708,7 +752,7 @@ begin
   ButtonsArray[4].Rect := Rect(Mid.x + 16, WindowRect.Bottom, Mid.x + 23, WindowRect.Bottom + 1);
   ButtonsArray[4].Pressed := False;
   ButtonsArray[4].Title := 'Abort';
-  ButtonsArray[4].Result := mrNoAll;
+  ButtonsArray[4].Result := mrAbort;
 end;
 
 
@@ -786,6 +830,7 @@ end;
 function TDoubleProgress.Execute: TDialogResult;
 begin
   Result := inherited Execute;
+  CurValue2 := 0;
 end;
 
 function TDoubleProgress.UpdateValue(AValue: LongWord; NText: string): Boolean;
@@ -799,7 +844,6 @@ var
   t1: LongWord;
   Key: TKeyEvent;
 begin
-  CancelPressed := False;
   CurValue := AValue1;
   Text := NText1;
   CurValue2 := AValue2;
@@ -926,7 +970,7 @@ var
   t1: LongWord;
   Key: TKeyEvent;
 begin
-  CurValue := AValue;
+  CurValue := Min(AValue, MaxValue);
   if NText <> '' then
     Text := NText;
   Result := True;
@@ -940,16 +984,12 @@ begin
     FGPen := Black;
     w := PGR - PGL;
     p := Round(CurValue/MaxValue * w);
-    for x := PGL to P do
-    begin
+    for x := PGL to PGL + P do
       SetChar(x, Pup, ProgressFull);
-    end;
     if Text <> '' then
     begin
       for x := PGL to PGR do
-      begin
         SetChar(x, Pup - 1, ' ');
-      end;
       Text := LimitName(Text, w - 10, False);
       p := w div 2 - Length(Text) div 2;
       SetTextA(PGL + p, Pup - 1, Text);
@@ -1339,6 +1379,7 @@ begin
   TopLine := 0;
   SelectedButton := 0;
   Result := mrOK;
+  SetLength(ButtonsArray, 0);
   Paint;
   repeat
     Key := PollNextKey;

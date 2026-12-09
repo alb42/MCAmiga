@@ -12,7 +12,7 @@ const           //.........1.........2.........3.........4.........5........6...
   HelpDiffText = ' ---- Diff Viewer Help -----  '#13#10 +
                  ' F1         - Help     '#13#10 +
                  ' ESC        - Leave Viewer'#13#10 +
-                 ' Up, Down                              - navigate in Text'#13#10  +
+                 ' Up, Down                       - navigate in Text'#13#10  +
                  ' Ctrl Up,Down,Pg Up,9,Pg Down,3 - fast navigation'#13#10 +
                  ' Ctrl Left,Right,Home,7,End,1   - to start/end'#13#10 +
                  ' Shift Up,Down                  - next/prev. difference';
@@ -102,7 +102,7 @@ begin
           SetChar(i - XOffset, y2, c2);
         end;
         ckModify: begin
-          BGPen := Brown;
+          BGPen := Yellow;
           SetChar(i - XOffset, y1, c1);
           SetChar(i - XOffset, y2, c2);
         end;
@@ -134,7 +134,7 @@ begin
   if InRange(FSelectedLine, StartLine, StartLine + LeftRect.Height) then
   begin
     if ViewLines[FSelectedLine].Changed then
-      BGPen := Brown
+      BGPen := Yellow
     else
       BGPen := GetColor(BackgroundColor);
     if Enable then
@@ -170,6 +170,8 @@ begin
   SetLength(ViewLines[0].Compares, 100);
   ViewLines[0].Len := 0;
   ViewLines[0].Changed := False;
+  ViewLines[0].Line1 := 1;
+  ViewLines[0].Line2 := 1;
 
   for i := 0 to Diff.Count - 1 do
   begin
@@ -283,7 +285,7 @@ begin
         end;
         ckModify: begin
           Changed := True;
-          BGPen := Brown;
+          BGPen := Yellow;
           SetChar(LeftRect.Left + i, y + LeftRect.Top, c1);
           SetChar(RightRect.Left + i, y + LeftRect.Top, c2);
         end;
@@ -348,212 +350,214 @@ var
   Found: Boolean;
   i: LongInt;
 begin
+  FS := nil;
   Text1 := nil;
   Text2 := nil;
+  FSelectedLine := 0;
   Diff := TDiff.Create(nil);
   try
-   FS := TFileStream.Create(AFilename1, fmOpenRead);
-   Len1 := FS.Size;
-   Text1 := AllocMem(Len1);
-   FS.Read(Text1^, Len1);
-   FS.Free;
-   FS := nil;
-   FS := TFileStream.Create(AFilename2, fmOpenRead);
-   Len2 := FS.Size;
-   Text2 := AllocMem(Len2);
-   FS.Read(Text2^, Len2);
-   FS.Free;
-   FS := nil;
-   if not Diff.Execute(Text1, Text2, Len1, Len2) then
-   begin
-     // message?
-     Exit;
-   end;
-  File1 := AFilename1;
-  File2 := AFilename2;
-  FormatText;
-  StartLine := 0;
-  XOffset := 0;
-  Paint;
-  Terminated := False;
-  repeat
-    Key := PollNextKey;
-    if Terminated then
-      Break;
-    if Key > 0 then
+    FS := TFileStream.Create(AFilename1, fmOpenRead);
+    Len1 := FS.Size;
+    Text1 := AllocMem(Len1);
+    FS.Read(Text1^, Len1);
+    FS.Free;
+    FS := nil;
+    FS := TFileStream.Create(AFilename2, fmOpenRead);
+    Len2 := FS.Size;
+    Text2 := AllocMem(Len2);
+    FS.Read(Text2^, Len2);
+    FS.Free;
+    FS := nil;
+    if not Diff.Execute(Text1, Text2, Len1, Len2) then
     begin
-      st := GetKeyEventShiftState(Key);
-      case (TranslateKeyEvent(Key) and $FFFF) of
-        kbdF1: begin
-          ShowMessage(HelpDiffText);
-          Paint;
-        end;
-        kbdUp: begin
-          SetLineIndicator(False);
-          XOffset := 0;
-          if st and kbShift <> 0 then
-          begin
-            Found := False;
-            for i := FSelectedLine - 1 downto 0 do
-            begin
-              if ViewLines[i].Changed then
-              begin
-                Found := True;
-                FSelectedLine := i;
-                Break;
-              end;
-            end;
-            if not Found then
-            begin
-              ShowMessage('no more changes found');
-              Paint;
-            end;
-          end
-          else
-          begin
-            FSelectedLine := Max(FSelectedLine - 1, 0);
-          end;
-          if FSelectedLine > StartLine then
-          begin
-            DrawCurrentLine;
-            SetLineIndicator(True);
-            UpdateScreen(False);
-          end
-          else
-          begin
-            while FSelectedLine < StartLine do
-              StartLine := Max(StartLine - 3, 0);
-            Paint;
-          end;
-        end;
-        kbdDown: begin
-          SetLineIndicator(False);
-          XOffset := 0;
-          if st and kbShift <> 0 then
-          begin
-            Found := False;
-            for i := FSelectedLine + 1 to High(ViewLines) do
-            begin
-              if ViewLines[i].Changed then
-              begin
-                Found := True;
-                FSelectedLine := i;
-                Break;
-              end;
-            end;
-            if not Found then
-            begin
-              ShowMessage('no more changes found');
-              Paint;
-            end;
-          end
-          else
-          begin
-            FSelectedLine := Min(FSelectedLine + 1, High(ViewLines));
-          end;
-          if FSelectedLine <= StartLine + LeftRect.Height then
-          begin
-            DrawCurrentLine;
-            SetLineIndicator(True);
-            UpdateScreen(False);
-          end
-          else
-          begin
-            while FSelectedLine >= StartLine + LeftRect.Height do
-              StartLine := Min(StartLine + 3, High(ViewLines) - (LeftRect.Height - 1));
-            Paint;
-          end;
-        end;
-
-        kbdPgUp, $39, $8D00:begin
-          SetLineIndicator(False);
-          XOffset := 0;
-          FSelectedLine := Max(FSelectedLine - LeftRect.Height, 0);
-          if FSelectedLine > StartLine then
-          begin
-            DrawCurrentLine;
-            SetLineIndicator(True);
-            UpdateScreen(False);
-          end
-          else
-          begin
-            while FSelectedLine < StartLine do
-              StartLine := Max(StartLine - 3, 0);
-            Paint;
-          end;
-        end;                                       // pg up -> Move around
-        kbdPgDn, $33, $9100:  begin
-          SetLineIndicator(False);
-          XOffset := 0;
-          FSelectedLine := Min(FSelectedLine + LeftRect.Height, High(ViewLines));
-          if FSelectedLine <= StartLine + LeftRect.Height then
-          begin
-            DrawCurrentLine;
-            SetLineIndicator(True);
-            UpdateScreen(False);
-          end
-          else
-          begin
-            while FSelectedLine >= StartLine + LeftRect.Height do
-              StartLine := Min(StartLine + 3, High(ViewLines) - (LeftRect.Height - 1));
-            Paint;
-          end;
-        end;
-        kbdHome, $37, $7300: begin
-          SetLineIndicator(False);
-          XOffset := 0;
-          FSelectedLine := 0;
-          if FSelectedLine > StartLine then
-          begin
-            DrawCurrentLine;
-            SetLineIndicator(True);
-            UpdateScreen(False);
-          end
-          else
-          begin
-            StartLine := 0;
-            Paint;
-          end;
-        end;
-        kbdEnd, $31, $7400: begin
-          SetLineIndicator(False);
-          XOffset := 0;
-          FSelectedLine := High(ViewLines);
-          if FSelectedLine <= StartLine + LeftRect.Height then
-          begin
-            DrawCurrentLine;
-            SetLineIndicator(True);
-            UpdateScreen(False);
-          end
-          else
-          begin
-            StartLine := High(ViewLines) - (LeftRect.Height - 1);
-            Paint;
-          end;
-        end;
-        kbdF10,kbdF3: Break;
-
-        kbdRight: begin
-          XOffset := XOffset + 1;
-          DrawCurrentLine;
-          UpdateScreen(False);
-        end;
-        kbdLeft: begin
-          XOffset := Max(0, XOffset - 1);
-          DrawCurrentLine;
-          UpdateScreen(False);
-        end;
-
-      end;
+     // message?
+      Exit;
     end;
-    Sleep(25);
-  until (Key and $ff00) = $0100;
+    File1 := AFilename1;
+    File2 := AFilename2;
+    FormatText;
+    StartLine := 0;
+    XOffset := 0;
+    Paint;
+    Terminated := False;
+    repeat
+      Key := PollNextKey;
+      if Terminated then
+        Break;
+      if Key > 0 then
+      begin
+        st := GetKeyEventShiftState(Key);
+        case (TranslateKeyEvent(Key) and $FFFF) of
+          kbdF1: begin
+            ShowMessage(HelpDiffText);
+            Paint;
+          end;
+          kbdUp: begin
+            SetLineIndicator(False);
+            XOffset := 0;
+            if st and kbShift <> 0 then
+            begin
+              Found := False;
+              for i := FSelectedLine - 1 downto 0 do
+              begin
+                if ViewLines[i].Changed then
+                begin
+                  Found := True;
+                  FSelectedLine := i;
+                  Break;
+                end;
+              end;
+              if not Found then
+              begin
+                ShowMessage('no more changes found');
+                Paint;
+              end;
+            end
+            else
+            begin
+              FSelectedLine := Max(FSelectedLine - 1, 0);
+            end;
+            if FSelectedLine > StartLine then
+            begin
+              DrawCurrentLine;
+              SetLineIndicator(True);
+              UpdateScreen(False);
+            end
+            else
+            begin
+              while FSelectedLine < StartLine do
+                StartLine := Max(StartLine - 3, 0);
+              Paint;
+            end;
+          end;
+          kbdDown: begin
+            SetLineIndicator(False);
+            XOffset := 0;
+            if st and kbShift <> 0 then
+            begin
+              Found := False;
+              for i := FSelectedLine + 1 to High(ViewLines) do
+              begin
+                if ViewLines[i].Changed then
+                begin
+                  Found := True;
+                  FSelectedLine := i;
+                  Break;
+                end;
+              end;
+              if not Found then
+              begin
+                ShowMessage('no more changes found');
+                Paint;
+              end;
+            end
+            else
+            begin
+              FSelectedLine := Min(FSelectedLine + 1, High(ViewLines));
+            end;
+            if FSelectedLine <= StartLine + LeftRect.Height then
+            begin
+              DrawCurrentLine;
+              SetLineIndicator(True);
+              UpdateScreen(False);
+            end
+            else
+            begin
+              while FSelectedLine >= StartLine + LeftRect.Height do
+                StartLine := Min(StartLine + 3, High(ViewLines) - (LeftRect.Height - 1));
+              Paint;
+            end;
+          end;
 
+          kbdPgUp, $39, $8D00:begin
+            SetLineIndicator(False);
+            XOffset := 0;
+            FSelectedLine := Max(FSelectedLine - LeftRect.Height, 0);
+            if FSelectedLine > StartLine then
+            begin
+              DrawCurrentLine;
+              SetLineIndicator(True);
+              UpdateScreen(False);
+            end
+            else
+            begin
+              while FSelectedLine < StartLine do
+                StartLine := Max(StartLine - 3, 0);
+              Paint;
+            end;
+          end;                                       // pg up -> Move around
+          kbdPgDn, $33, $9100:  begin
+            SetLineIndicator(False);
+            XOffset := 0;
+            FSelectedLine := Min(FSelectedLine + LeftRect.Height, High(ViewLines));
+            if FSelectedLine <= StartLine + LeftRect.Height then
+            begin
+              DrawCurrentLine;
+              SetLineIndicator(True);
+              UpdateScreen(False);
+            end
+            else
+            begin
+              while FSelectedLine >= StartLine + LeftRect.Height do
+                StartLine := Min(StartLine + 3, High(ViewLines) - (LeftRect.Height - 1));
+              Paint;
+            end;
+          end;
+          kbdHome, $37, $7300: begin
+            SetLineIndicator(False);
+            XOffset := 0;
+            FSelectedLine := 0;
+            if FSelectedLine > StartLine then
+            begin
+              DrawCurrentLine;
+              SetLineIndicator(True);
+              UpdateScreen(False);
+            end
+            else
+            begin
+              StartLine := 0;
+              Paint;
+            end;
+          end;
+          kbdEnd, $31, $7400: begin
+            SetLineIndicator(False);
+            XOffset := 0;
+            FSelectedLine := High(ViewLines);
+            if FSelectedLine <= StartLine + LeftRect.Height then
+            begin
+              DrawCurrentLine;
+              SetLineIndicator(True);
+              UpdateScreen(False);
+            end
+            else
+            begin
+              StartLine := High(ViewLines) - (LeftRect.Height - 1);
+              Paint;
+            end;
+          end;
+          kbdF10,kbdF3: Break;
+
+          kbdRight: begin
+            XOffset := XOffset + 1;
+            DrawCurrentLine;
+            UpdateScreen(False);
+          end;
+          kbdLeft: begin
+            XOffset := Max(0, XOffset - 1);
+            DrawCurrentLine;
+            UpdateScreen(False);
+          end;
+
+        end;
+      end;
+      Sleep(25);
+    until (Key and $ff00) = $0100;
   finally
     FreeMem(Text1);
     FreeMem(Text2);
     Diff.Free;
     Diff := nil;
+    FS := nil;
   end;
 end;
 

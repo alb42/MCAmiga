@@ -32,7 +32,7 @@ begin
 	  Exit;
   AppWindow := AddAppWindowA(id, 0, VideoWindow, AppMsgPort, nil);
 	if not Assigned(AppWindow) then
-	  exit;
+    Exit;
 end;
 
 var
@@ -73,6 +73,8 @@ end;
 
 
 procedure DestroyAppWindow;
+var
+  Msg: PMessage;
 begin
   if Assigned(AppWindow) then
 	begin
@@ -82,6 +84,13 @@ begin
 	//
 	if Assigned(AppMsgPort) then
 	begin
+    while True do
+    begin
+      Msg := GetMsg(AppMsgPort);
+      if not Assigned(Msg) then
+        Break;
+      ReplyMsg(Msg);
+    end;
 	  DeleteMsgPort(AppMsgPort);
 		AppMsgPort := nil;
 	end;

@@ -26,7 +26,7 @@ procedure Terminate;
 var
   OnKeyPress: TOnKeyPress = nil;
   OnMouseEvent: TOnMouseEvent = nil;
-  OnResize: TONResize = nil;
+  OnResize: TOnResize = nil;
   OnIdle: TProcedure = nil;
 
 implementation
@@ -41,12 +41,17 @@ function GetNextMouseEvent(var MouseEvent: TMouseEvent): Boolean;
 begin
   Result := PollMouseEvent(MouseEvent);
   if Result then
-    GetMouseEvent(MouseEvent);
-  // Checvk if the upper right edge clicked to change screen
-  if FullScreen and (MouseEvent.Action = MouseActionDown) and (MouseEvent.buttons = MouseLeftButton) then
   begin
-    if InRange(MouseEvent.X, ScreenWidth -3, ScreenWidth - 1) and (MouseEvent.Y = 0) then
-      ScreenToBack(VideoWindow^.WScreen);
+    GetMouseEvent(MouseEvent);
+    // Checvk if the upper right edge clicked to change screen
+    if FullScreen and (MouseEvent.Action = MouseActionDown) and (MouseEvent.buttons = MouseLeftButton) then
+    begin
+      if InRange(MouseEvent.X, ScreenWidth -3, ScreenWidth - 1) and (MouseEvent.Y = 0) then
+      begin
+        ScreenToBack(VideoWindow^.WScreen);
+        Exit(False);
+      end;
+    end;
   end;
 end;
 
@@ -58,10 +63,16 @@ begin
   nw := 0;
   nh := 0;
   if PollKeyEvent <> 0 then
+  begin
     Result := GetKeyEvent;
+    Exit;
+  end;
   // check for Resize Messages
   if HasResizeWindow(nw, nh) then
   begin
+    repeat
+      Sleep(20);
+    until not HasResizeWindow(nw, nh);
     try
       if Assigned(OnResize) then
         OnResize(Nw, Nh);
@@ -82,24 +93,47 @@ procedure ProcessMessages;
 var
   ev: TKeyEvent;
   me: TMouseEvent;
+  HasMore: Boolean;
+  Count: Integer;
 begin
-  // less
   WaitForSystemEvent(1000);
-  ev := GetNextKeyEvent;
+  Count := 0;
   try
-    if (ev <> 0) and Assigned(OnKeyPress) then
-      OnKeyPress(ev);
-    me.Action := 0;
-    if GetNextMouseEvent(me) and Assigned(OnMouseEvent) then
-      OnMouseEvent(me);
+    repeat
+      HasMore := False;
+      Inc(Count);
+
+      ev := GetNextKeyEvent;
+      if ev <> 0 then
+      begin
+        HasMore := True;
+        if Assigned(OnKeyPress) then
+          OnKeyPress(ev);
+      end;
+
+      if Terminated then
+        Exit;
+
+      me.Action := 0;
+      if GetNextMouseEvent(me) then
+      begin
+        HasMore := True;
+        if Assigned(OnMouseEvent) then
+          OnMouseEvent(me);
+      end;
+
+      if Terminated then
+        Exit;
+
+    until (not HasMore) or (Count >= 10);
+
     CheckForAppMsgs;
   except
     on e: Exception do
-    begin
       writeln('Exception: ', e.message);
-    end;
   end;
 end;
+
 
 procedure RunApp;
 var
@@ -120,7 +154,14 @@ begin
     {$WARNINGS ON}
     if Assigned(OnIdle) and (CurCall - LastCall >= 1000) then
     begin
-      OnIdle;
+      try
+        OnIdle;
+      except
+        on e: Exception do
+        begin
+          writeln('Exception: ', e.message);
+        end;
+      end;
       LastCall := CurCall;
     end;
   until Terminated;

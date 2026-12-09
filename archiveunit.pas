@@ -163,95 +163,99 @@ begin
   cmd := 'c:lzx l "' + FArchiveName + '"';
   Systemtags(PChar(cmd), [SYS_Output, AsTag(Outfile), TAG_END]);
   DosClose(OutFile);
+  Parts := nil;
   SL := TStringList.Create;
-  SL.LoadFromFile(TempName);
-  DOSDeleteFile(PChar(TempName));
-  //search for start
-  CurPos := -1;
-  for i := 0 to SL.Count - 1 do
-  begin
-    if Pos('Listing of archive', SL[i]) = 1 then
-      CurPos := i;
-    if Pos('Viewing archive', SL[i]) = 1 then
-      CurPos := i;
-  end;
-  if CurPos < 0 then
-  begin
-    writeln('listing not found');
-    writeln(cmd);
-    writeln(SL.Text);
-    Exit;
-  end;
-  CurPos := CurPos + 2;
-  if Pos('Original', SL[CurPos]) < 0 then
-  begin
-    writeln('Original not found');
-    writeln(SL.Text);
-    Exit;
-  end;
-  CurPos := CurPos + 2; // jump over -----
-  Parts := TStringList.Create;
-  while CurPos < SL.Count do
-  begin
-    AFName := Trim(SL[CurPos]);
-    if (AFName = '') or (Pos('----', AFName) = 1) then
-      Break;
-    Parts.Clear;
-    ExtractStrings([' '], [], PChar(AFName), Parts);
-    if Parts.Count < 4 then
+  try
+    SL.LoadFromFile(TempName);
+    DOSDeleteFile(PChar(TempName));
+    //search for start
+    CurPos := -1;
+    for i := 0 to SL.Count - 1 do
     begin
-      CurPos := CurPos + 1;
-      Continue;
+      if Pos('Listing of archive', SL[i]) = 1 then
+        CurPos := i;
+      if Pos('Viewing archive', SL[i]) = 1 then
+        CurPos := i;
     end;
-    AFName := Parts[Parts.Count - 1];
-    SizeText := Parts[0];
-    IsDir := AFName[Length(AFName)] = '/';
-    //writeln('check "', AFName + '"', IsDir);
-
-    Parts.Clear;
-    ExtractStrings(['/'], [], PChar(AFName), Parts);
-    // go to dirs
-    CDir := AD;
-    LastAEntry := Parts.Count - 2;
-    if IsDir then
-      LastAEntry := Parts.Count - 1;
-    for i := 0 to LastAEntry do
+    if CurPos < 0 then
     begin
-      AE := CDir.EntryByName(Parts[i]);
-      if not Assigned(AE) then
+      writeln('listing not found');
+      writeln(cmd);
+      writeln(SL.Text);
+      Exit;
+    end;
+    CurPos := CurPos + 2;
+    if Pos('Original', SL[CurPos]) < 0 then
+    begin
+      writeln('Original not found');
+      writeln(SL.Text);
+      Exit;
+    end;
+    CurPos := CurPos + 2; // jump over -----
+    Parts := TStringList.Create;
+    while CurPos < SL.Count do
+    begin
+      AFName := Trim(SL[CurPos]);
+      if (AFName = '') or (Pos('----', AFName) = 1) then
+        Break;
+      Parts.Clear;
+      ExtractStrings([' '], [], PChar(AFName), Parts);
+      if Parts.Count < 4 then
       begin
-        AE := TArchiveDir.Create;
-        AE.Name := Parts[i];
+        CurPos := CurPos + 1;
+        Continue;
+      end;
+      AFName := Parts[Parts.Count - 1];
+      SizeText := Parts[0];
+      IsDir := AFName[Length(AFName)] = '/';
+      //writeln('check "', AFName + '"', IsDir);
+
+      Parts.Clear;
+      ExtractStrings(['/'], [], PChar(AFName), Parts);
+      // go to dirs
+      CDir := AD;
+      LastAEntry := Parts.Count - 2;
+      if IsDir then
+        LastAEntry := Parts.Count - 1;
+      for i := 0 to LastAEntry do
+      begin
+        AE := CDir.EntryByName(Parts[i]);
+        if not Assigned(AE) then
+        begin
+          AE := TArchiveDir.Create;
+          AE.Name := Parts[i];
+          CDir.Entries.Add(AE);
+        end;
+        //
+        if AE is TArchiveFile then
+        begin
+          //how this is possible?
+          writeln('how is that possible? ', AE.Name, ' is a file, but should be dir');
+          Result := False;
+          AD.Entries.Clear;
+          Exit;
+        end;
+        if AE is TArchiveDir then
+          CDir := TArchiveDir(AE);
+      end;
+      if not IsDir then
+      begin
+        AE := TArchiveFile.Create;
+        AE.Name := Parts[Parts.Count - 1];
+        if CurPos >= SL.Count then
+          Exit;
+        // get Size;
+        s := SizeText;
+        TArchiveFile(AE).Size := StrToIntDef(s, 0);
         CDir.Entries.Add(AE);
       end;
-      //
-      if AE is TArchiveFile then
-      begin
-        //how this is possible?
-        writeln('how is that possible? ', AE.Name, ' is a file, but should be dir');
-        Result := False;
-        AD.Entries.Clear;
-        Parts.Free;
-        Exit;
-      end;
-      if AE is TArchiveDir then
-        CDir := TArchiveDir(AE);
+      CurPos := CurPos + 1;
     end;
-    if not IsDir then
-    begin
-      AE := TArchiveFile.Create;
-      AE.Name := Parts[Parts.Count - 1];
-      if CurPos >= SL.Count then
-        Exit;
-      // get Size;
-      s := SizeText;
-      TArchiveFile(AE).Size := StrToIntDef(s, 0);
-      CDir.Entries.Add(AE);
-    end;
-    CurPos := CurPos + 1;
+    Result := AD.Entries.Count > 0;
+  finally
+    Parts.Free;
+    SL.Free;
   end;
-  Parts.Free;
-  Result := AD.Entries.Count > 0;
 end;
 
 function TLZXArchive.PackFile(AFileName: string; FilePathInArchive: string): Boolean;
@@ -320,6 +324,8 @@ var
   BytesRead: LongInt;
 begin
   Result := False;
+  SFile := nil;
+  DFile := nil;
   SL := nil;
   Buffer := nil;
   DestPath := ExtractFilePath(DestFilename);
@@ -350,6 +356,7 @@ begin
     FreeAndNil(SFile);
     FreeAndNil(DFile);
     //
+    Result := True;
   finally
     FreeMem(Buffer);
     DeleteAll(TempName);
@@ -395,7 +402,7 @@ begin
     Result := True;
   finally
     SL.Free;
-    DeleteAll(NewDir);
+    DeleteAll(TempName);
   end;
 end;
 
@@ -442,10 +449,10 @@ begin
 
     SL := TStringList.Create;
     SL.Add('cd ' + TempName);
-    SL.Add('c:lha x "' + FArchiveName + '" "' + IncludeTrailingPathDelimiter(OldDir) + '#?" ' + '"' + TempName + '"');
+    SL.Add('c:lzx x "' + FArchiveName + '" "' + IncludeTrailingPathDelimiter(OldDir) + '#?" ' + '"' + TempName + '"');
     SL.Add('rename "' + OldDir + '" "' + NewDir + '"');
-    SL.Add('c:lha d "' + FArchiveName + '" "' + IncludeTrailingPathDelimiter(OldDir) + '#?"');
-    SL.Add('c:lha a "' + FArchiveName + '" "' + IncludeTrailingPathDelimiter(NewDir) + '#?"');
+    SL.Add('c:lzx d "' + FArchiveName + '" "' + IncludeTrailingPathDelimiter(OldDir) + '#?"');
+    SL.Add('c:lzx a "' + FArchiveName + '" "' + IncludeTrailingPathDelimiter(NewDir) + '#?"');
     SL.SaveToFile(IncludeTrailingPathDelimiter(TempName) + 'cmdadd');
     FreeAndNil(SL);
     //
@@ -498,123 +505,127 @@ begin
   cmd := 'c:lha vv "' + FArchiveName + '"';
   Systemtags(PChar(cmd), [SYS_Output, AsTag(Outfile), TAG_END]);
   DosClose(OutFile);
+  Parts := nil;
   SL := TStringList.Create;
-  SL.LoadFromFile(TempName);
-  DOSDeleteFile(PChar(TempName));
-  //search for start
-  CurPos := -1;
-  {$ifdef AROS}
-  for i := 0 to SL.Count - 1 do
-  begin
-    if Pos('SIZE', SL[i]) > 0 then
-      CurPos := i;
-  end;
-  {$else}
-  for i := 0 to SL.Count - 1 do
-  begin
-    if Pos('Listing of archive', SL[i]) = 1 then
-      CurPos := i;
-  end;
-  {$endif}
-  if CurPos < 0 then
-  begin
-    writeln('listing not found');
-    writeln(cmd);
-    writeln(SL.Text);
-    Exit;
-  end;
-  {$ifdef AROS}
-  if Pos('SIZE', SL[CurPos]) < 0 then
-  begin
-    writeln('Original not found');
-    writeln(SL.Text);
-    Exit;
-  end;
-  {$else}
-  CurPos := CurPos + 1;
-  if Pos('Original', SL[CurPos]) < 0 then
-  begin
-    writeln('Size not found');
-    writeln(SL.Text);
-    Exit;
-  end;
-  {$endif}
-  CurPos := CurPos + 2; // jump over -----
-
-  Parts := TStringList.Create;
-  while CurPos < SL.Count do
-  begin
-    AFName := Trim(SL[CurPos]);
-    if AFName[1] = ':' then
+  try
+    SL.LoadFromFile(TempName);
+    DOSDeleteFile(PChar(TempName));
+    //search for start
+    CurPos := -1;
+    {$ifdef AROS}
+    for i := 0 to SL.Count - 1 do
     begin
-      CurPos := CurPos + 1;
-      AFName := Trim(SL[CurPos]);
+      if Pos('SIZE', SL[i]) > 0 then
+        CurPos := i;
     end;
-    if Pos(':', AFName) > 0 then
+    {$else}
+    for i := 0 to SL.Count - 1 do
     begin
-      AFName := Copy(AFName, Pos(':', AFName) + 1, Length(AFName));
+      if Pos('Listing of archive', SL[i]) = 1 then
+        CurPos := i;
     end;
-    if (AFName = '') or (Pos('----', AFName) = 1) then
-      Break;
-    IsDir := AFName[Length(AFName)] = '/';
-    //writeln('check "', AFName + '"', IsDir);
+    {$endif}
+    if CurPos < 0 then
+    begin
+      writeln('listing not found');
+      writeln(cmd);
+      writeln(SL.Text);
+      Exit;
+    end;
+    {$ifdef AROS}
+    if Pos('SIZE', SL[CurPos]) < 0 then
+    begin
+      writeln('Original not found');
+      writeln(SL.Text);
+      Exit;
+    end;
+    {$else}
     CurPos := CurPos + 1;
-    Parts.Clear;
-    ExtractStrings(['/'], [], PChar(AFName), Parts);
-    // go to dirs
-    CDir := AD;
-    LastAEntry := Parts.Count - 2;
-    if IsDir then
-      LastAEntry := Parts.Count - 1;
-    for i := 0 to LastAEntry do
+    if Pos('Original', SL[CurPos]) < 0 then
     begin
-      AE := CDir.EntryByName(Parts[i]);
-      if not Assigned(AE) then
+      writeln('Size not found');
+      writeln(SL.Text);
+      Exit;
+    end;
+    {$endif}
+    CurPos := CurPos + 2; // jump over -----
+
+    Parts := TStringList.Create;
+    while CurPos < SL.Count do
+    begin
+      AFName := Trim(SL[CurPos]);
+      if AFName[1] = ':' then
       begin
-        AE := TArchiveDir.Create;
-        AE.Name := Parts[i];
+        CurPos := CurPos + 1;
+        AFName := Trim(SL[CurPos]);
+      end;
+      if Pos(':', AFName) > 0 then
+      begin
+        AFName := Copy(AFName, Pos(':', AFName) + 1, Length(AFName));
+      end;
+      if (AFName = '') or (Pos('----', AFName) = 1) then
+        Break;
+      IsDir := AFName[Length(AFName)] = '/';
+      //writeln('check "', AFName + '"', IsDir);
+      CurPos := CurPos + 1;
+      Parts.Clear;
+      ExtractStrings(['/'], [], PChar(AFName), Parts);
+      // go to dirs
+      CDir := AD;
+      LastAEntry := Parts.Count - 2;
+      if IsDir then
+        LastAEntry := Parts.Count - 1;
+      for i := 0 to LastAEntry do
+      begin
+        AE := CDir.EntryByName(Parts[i]);
+        if not Assigned(AE) then
+        begin
+          AE := TArchiveDir.Create;
+          AE.Name := Parts[i];
+          CDir.Entries.Add(AE);
+        end;
+        //
+        if AE is TArchiveFile then
+        begin
+          //how this is possible?
+          writeln('how is that possible? ', AE.Name, ' is a file, but should be dir');
+          Result := False;
+          AD.Entries.Clear;
+          Exit;
+        end;
+        if AE is TArchiveDir then
+          CDir := TArchiveDir(AE);
+      end;
+      if not IsDir then
+      begin
+        AE := TArchiveFile.Create;
+        AE.Name := Parts[Parts.Count - 1];
+        if CurPos >= SL.Count then
+          Exit;
+        // get Size;
+        Parts.Clear;
+        s := SL[CurPos];
+        //writeln('s = ', s);
+        ExtractStrings([' '], [], PChar(s), Parts);
+        {$ifdef AROS}
+        //writeln('parts ', parts.text);
+        if Parts.Count > 2 then
+          s := Parts[2]
+        else
+          s := '0';
+        {$else}
+        s := Parts[0];
+        {$endif}
+        TArchiveFile(AE).Size := StrToIntDef(s, 0);
         CDir.Entries.Add(AE);
       end;
-      //
-      if AE is TArchiveFile then
-      begin
-        //how this is possible?
-        writeln('how is that possible? ', AE.Name, ' is a file, but should be dir');
-        Result := False;
-        AD.Entries.Clear;
-        Parts.Free;
-        Exit;
-      end;
-      if AE is TArchiveDir then
-        CDir := TArchiveDir(AE);
+      CurPos := CurPos + 1;
     end;
-    if not IsDir then
-    begin
-      AE := TArchiveFile.Create;
-      AE.Name := Parts[Parts.Count - 1];
-      if CurPos >= SL.Count then
-        Exit;
-      // get Size;
-      Parts.Clear;
-      s := SL[CurPos];
-      //writeln('s = ', s);
-      ExtractStrings([' '], [], PChar(s), Parts);
-      {$ifdef AROS}
-      //writeln('parts ', parts.text);
-      if Parts.Count > 2 then
-        s := Parts[2]
-      else
-        s := '0';
-      {$else}
-      s := Parts[0];
-      {$endif}
-      TArchiveFile(AE).Size := StrToIntDef(s, 0);
-      CDir.Entries.Add(AE);
-    end;
-    CurPos := CurPos + 1;
+    Result := AD.Entries.Count > 0;
+  finally
+    Parts.Free;
+    SL.Free;
   end;
-  Parts.Free;
-  Result := AD.Entries.Count > 0;
 end;
 
 function TLHAArchive.PackFile(AFileName: string; FilePathInArchive: string): Boolean;
@@ -716,6 +727,7 @@ begin
     FreeAndNil(SFile);
     FreeAndNil(DFile);
     //
+    Result := True;
   finally
     FreeMem(Buffer);
     DeleteAll(TempName);
@@ -761,7 +773,7 @@ begin
     Result := True;
   finally
     SL.Free;
-    DeleteAll(NewDir);
+    DeleteAll(TempName);
   end;
 end;
 

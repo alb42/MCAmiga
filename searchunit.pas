@@ -468,11 +468,12 @@ var
   Info: TSearchRec;
   sr: TSearchResult;
   IsValid: Boolean;
+  FullName: string;
 begin
   CurDir := IncludeTrailingPathDelimiter(CurDir);
   SResults.CurEntry := CurDir;
   //sysdebugln(CurDir);
-  if FindFirst(CurDir + sc.FilePattern, faAnyFile and faDirectory, Info) = 0 then
+  if FindFirst(CurDir + sc.FilePattern, faAnyFile, Info) = 0 then
   begin
     repeat
       if Terminated then
@@ -495,20 +496,21 @@ begin
         end
         else
         begin
-          Sr := TSearchResult.Create;
-          Sr.Name := CurDir + Info.Name;
+          FullName := CurDir + Info.Name;
           if sc.ContentsPattern <> '' then
           begin
-            SResults.CurEntry := CurDir + Info.Name;
+            SResults.CurEntry := FullName;
             // find inside the file
-            IsValid := CheckForContents(Sr.Name);
+            IsValid := CheckForContents(FullName);
           end
           else
             IsValid := True;
           if IsValid then
+          begin
+            Sr := TSearchResult.Create;
+            Sr.Name := FullName;
             SResults.AddResult(Sr)
-          else
-            Sr.Free;
+          end;
         end;
       end;
     until FindNext(info) <> 0;
@@ -572,7 +574,7 @@ begin
         Buffer[i] := Byte(LowerCase(Char(Buffer[i])));
       end;
     end;
-    for i := 0 to (Size - Len) - 1 do
+    for i := 0 to Size - Len do
     begin
       if Terminated then
         Exit;

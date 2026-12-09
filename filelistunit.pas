@@ -194,9 +194,6 @@ type
   // get a temp file name
   function GetTempFileEvent(const Dir: string; const Prefix: string):string;
 
-var
-  ClassToPaint: TPaintedClass = nil;
-
 implementation
 
 uses
@@ -235,6 +232,7 @@ begin
         Break;
       s2 := s3;
     end;
+    SL.Free;
     // form the final string
     Result := s1 + '...' + s2;
     // it's still too long (happen on VERY long assigns, use the other style)
@@ -333,12 +331,11 @@ end;
 
 constructor TPaintedClass.Create;
 begin
-  ClassToPaint := Self;
+  //
 end;
 
 destructor TPaintedClass.Destroy;
 begin
-  ClassToPaint := nil;
   inherited Destroy;
 end;
 
@@ -729,8 +726,8 @@ begin
               //
               FFileList.Add(NEntry);
             until False;
-            Unlock(DirLock);
           end;
+          Unlock(DirLock);
         end;
       end;
     end;
@@ -906,10 +903,10 @@ end;
 
 // Extract Files from Archive file
 procedure TFileList.ExtractSelectedFiles(AsMove: Boolean);
-const
-  BufferSize = 1024 * 1024;
+//const
+//  BufferSize = 1024 * 1024;
 var
-  Buffer: Pointer;
+  //Buffer: Pointer;
   FL: TEntryList;
   Dirs, Files, i: integer;
   Size: Int64;
@@ -931,7 +928,7 @@ begin
   CreateDir(TempName);
   TempName := IncludeTrailingPathDelimiter(TempName);
   Target := IncludeTrailingPathDelimiter(Target);
-  Buffer := AllocMem(BufferSize);
+  //Buffer := AllocMem(BufferSize);
 
   // get BasePath
   BasePath := IncludeTrailingPathDelimiter(Copy(FCurrentPath, Pos(#10, FCurrentPath) + 2, Length(FCurrentPath)));
@@ -989,7 +986,7 @@ begin
     PG.Free;
     DeleteAll(TempName);
     FL.Free;
-    FreeMem(Buffer);
+    //FreeMem(Buffer);
   end;
 end;
 
@@ -1316,6 +1313,8 @@ var
   PG: TSingleProgress;
   PackCmd: string;
 begin
+  PG := nil;
+  FL := nil;
   //
   if InArchive then
   begin
@@ -1329,6 +1328,7 @@ begin
   end;
   TempName := GetTempFileEvent('T:', '.pack');
   FL := TEntryList.Create(True);
+  SL := TStringList.Create;
   try
     DoListOfSelectedFile(False, FL, Dirs, Files, Size);
     NewName := '';
@@ -1342,7 +1342,7 @@ begin
       PG.Execute;
       for i := 0 to FL.Count - 1 do
       begin
-        PG.UpdateValue(i + 1, 'Pack ' + FFileList[i].Name + ' to '+ ArchiveName[Format] +'...');
+        PG.UpdateValue(i + 1, 'Pack ' + FL[i].Name + ' to '+ ArchiveName[Format] +'...');
         FileNameToPack := '';
         if FL[i].EType = etDir then
           FilenameToPack := '"' + IncludeTrailingPathDelimiter(FL[i].Name) + {$ifndef AROS}'#?' + {$endif}'"';
@@ -1351,11 +1351,10 @@ begin
         if FilenameToPack = '' then
           Continue;
         cmd := PackCmd + ' a "' + IncludeTrailingPathDelimiter(OtherSide.CurrentPath) + NewName + '" ' + FilenameToPack;
-        SL := TStringList.Create;
+        SL.Clear;
         SL.Add('cd ' + FCurrentPath);
         SL.Add(cmd);
         Sl.SaveToFile(TempName);
-        SL.Free;
         //
         cmd := 'c:execute ' + TempName;
         SystemTags(PChar(cmd), [SYS_OUTPUT, 0, TAG_END]);
@@ -1364,6 +1363,8 @@ begin
     end;
 
   finally
+    SL.Free;
+    PG.Free;
     FL.Free;
     Update(False);
     OtherSide.Update(True);
@@ -1436,37 +1437,41 @@ begin
   if ABasePath + AName <> '' then
   begin
     Parts := TStringList.Create;
-    FullPath := IncludeTrailingPathDelimiter(ABasePath) + AName;
-    ExtractStrings(['/'], [], PChar(FullPath), Parts);
-    for i := 0 to Parts.Count - 1 do
-    begin
-      AE := CDir.EntryByName(Parts[i]);
-      if not Assigned(AE) then
-        Exit;
-      if AE is TArchiveDir then
+    try
+      FullPath := IncludeTrailingPathDelimiter(ABasePath) + AName;
+      ExtractStrings(['/'], [], PChar(FullPath), Parts);
+      for i := 0 to Parts.Count - 1 do
       begin
-        CDir := TArchiveDir(AE);
-      end
-      else
-        Exit;
-    end;
-    for i := 0 to CDir.Entries.Count - 1 do
-    begin
-      AE := CDir.Entries[i];
-      if AE is TArchiveFile then
-      begin
-        if Assigned(FL) then
-          FL.AddFile(IncludeTrailingPathDelimiter(AName) + AE.Name, TArchiveFile(AE).Size);
-        Size := Size + TArchiveFile(AE).Size;
-        Inc(Files);
+        AE := CDir.EntryByName(Parts[i]);
+        if not Assigned(AE) then
+          Exit;
+        if AE is TArchiveDir then
+        begin
+          CDir := TArchiveDir(AE);
+        end
+        else
+          Exit;
       end;
-      if AE is TArchiveDir then
+      for i := 0 to CDir.Entries.Count - 1 do
       begin
-        if Assigned(FL) then
-          FL.AddDir(IncludeTrailingPathDelimiter(AName) + AE.Name);
-        Inc(Dirs);
-        RecurseDirsArchive(ABasePath, IncludeTrailingPathDelimiter(ExcludeLeadingPathDelimiter(AName)) + AE.Name, FArchiveDir, FL, Dirs, Files, Size);
+        AE := CDir.Entries[i];
+        if AE is TArchiveFile then
+        begin
+          if Assigned(FL) then
+            FL.AddFile(IncludeTrailingPathDelimiter(AName) + AE.Name, TArchiveFile(AE).Size);
+          Size := Size + TArchiveFile(AE).Size;
+          Inc(Files);
+        end;
+        if AE is TArchiveDir then
+        begin
+          if Assigned(FL) then
+            FL.AddDir(IncludeTrailingPathDelimiter(AName) + AE.Name);
+          Inc(Dirs);
+          RecurseDirsArchive(ABasePath, IncludeTrailingPathDelimiter(ExcludeLeadingPathDelimiter(AName)) + AE.Name, FArchiveDir, FL, Dirs, Files, Size);
+        end;
       end;
+    finally
+      Parts.Free;
     end;
   end;
 end;
@@ -2103,8 +2108,10 @@ const
   BufferSize = 100 * 1024;
 var
   FL: TEntryList;
-  dirs, Files, NotCopied, i, NumBytes, AllBytes: Integer;
-  Count,WrittenCount, AllNumBytes, IsSame: LongInt;
+  dirs, Files, NotCopied, i: Integer;
+  AllBytes, NumBytes: Int64;
+  Count,WrittenCount, IsSame: LongInt;
+  AllNumBytes: Int64;
   SrcLock, DestLock: BPTR;
   Buffer: PByte;
   Src, Dest: TFileStream;
@@ -2205,27 +2212,23 @@ begin
                 raise Exception.Create('Copy stopped');
               if Dest.Write(Buffer^, Count) <> Count then
                 raise Exception.Create('fail to write');
-            until Count = 0
+            until Count = 0;
+            FreeAndNil(Src);
+            FreeAndNil(Dest);
           except
             on E:Exception do
             begin
-              Src.Free;
-              Src := nil;
+              FreeAndNil(Src);
               // only delete the file if the dest was created ;)
               if Assigned(Dest) then
               begin
-                Dest.Free;
-                Dest := nil;
+                FreeAndNil(Dest);
                 DeleteFile(IncludeTrailingPathDelimiter(Target) + ExtractFileName(FL[0].Name));
               end;
               NotCopied := 1;
               Msg := E.Message;
             end;
           end;
-          PG.Free;
-          Src.Free;
-          Dest.Free;
-          FreeMem(Buffer);
         end
         else
         begin //------------- Copy multiple files
@@ -2311,27 +2314,21 @@ begin
                   if WrittenCount <> Count then
                     raise Exception.Create('fail to write');
                 until Count = 0;
-                Src.Free;
-                Src := nil;
-                Dest.Free;
-                Dest := nil;
+                FreeAndNil(Src);
+                FreeAndNil(Dest);
               end;
             except
               on E:Exception do
               begin
-                Src.Free;
-                Src := nil;
-                Dest.Free;
-                Dest := nil;
-                DeleteFile(IncludeTrailingPathDelimiter(Target) + ExtractFileName(FL[0].Name));
+                FreeAndNil(Src);
+                FreeAndNil(Dest);
+                DeleteFile(IncludeTrailingPathDelimiter(Target) + ExtractFileName(FL[i].Name));
                 NotCopied := 1;
                 Msg := E.Message;
                 Break;
               end;
             end;
           end;
-          PG2.Free;
-          FreeMem(Buffer);
         end;
         if NotCopied > 0 then
         begin
@@ -2349,6 +2346,11 @@ begin
       end;
     end;
   finally
+    PG2.Free;
+    PG.Free;
+    Src.Free;
+    Dest.Free;
+    FreeMem(Buffer);
     FL.Free;
   end;
   Update(False);
@@ -2361,8 +2363,10 @@ const
   BufferSize = 100 * 1024;
 var
   FL: TEntryList;
-  dirs, Files, NotCopied, i, NumBytes, AllBytes: Integer;
-  Count,WrittenCount, AllNumBytes, IsSame: LongInt;
+  dirs, Files, NotCopied, i: Integer;
+  NumBytes, AllBytes: Int64;
+  Count,WrittenCount, IsSame: LongInt;
+  AllNumBytes: Int64;
   SrcLock, DestLock: BPTR;
   Buffer: PByte;
   Src, Dest: TFileStream;
@@ -2376,7 +2380,9 @@ var
   IsSameDevice: Boolean;
   Res: TDialogResult;
   Target: string;
+  NeedsReload: Boolean;
 begin
+  NeedsReload := False;
   if InArchive then
   begin
     try
@@ -2455,9 +2461,8 @@ begin
             else
               if LogEnabled then LogOut('Rename failed');
           end;
+          NeedsReload := True;
         end;
-        Update(True);
-        OtherSide.Update(True);
       end;
       Exit;
     end;
@@ -2515,28 +2520,26 @@ begin
                 raise Exception.Create('Move stopped');
               if Dest.Write(Buffer^, Count) <> Count then
                 raise Exception.Create('fail to write');
-            until Count = 0
+            until Count = 0;
+            FreeAndNil(Src);
+            FreeAndNil(Dest);
+            NeedsReload := True;
+            DeleteFile(IncludeTrailingPathDelimiter(FCurrentPath) + FL[0].Name);
           except
             on E:Exception do
             begin
               LogOut('Exception move file ' + IncludeTrailingPathDelimiter(FCurrentPath) + FL[0].Name + ' to ' + IncludeTrailingPathDelimiter(Target) + FL[0].Name + ' ' + E.Message);
-              Src.Free;
-              Src := nil;
+              FreeAndNil(Src);
               // only delete the file if the dest was created ;)
               if Assigned(Dest) then
               begin
-                Dest.Free;
-                Dest := nil;
+                FreeAndNil(Dest);
                 DeleteFile(IncludeTrailingPathDelimiter(Target) + ExtractFileName(FL[0].Name));
               end;
               NotCopied := 1;
               Msg := E.Message;
             end;
           end;
-          PG.Free;
-          Src.Free;
-          Dest.Free;
-          FreeMem(Buffer);
         end
         else
         begin //------------- Copy multiple files
@@ -2619,50 +2622,51 @@ begin
                   if WrittenCount <> Count then
                     raise Exception.Create('fail to write');
                 until Count = 0;
-                Src.Free;
-                Src := nil;
-                Dest.Free;
-                Dest := nil;
+                FreeAndNil(Src);
+                FreeAndNil(Dest);
+                NeedsReload := True;
+                if LogEnabled then LogOut('move delete file');
+                DeleteFile(IncludeTrailingPathDelimiter(FCurrentPath) + ExcludeTrailingPathDelimiter(FL[i].Name));
               end;
             except
               on E:Exception do
               begin
                 LogOut('Exception move file ' + IncludeTrailingPathDelimiter(FCurrentPath) + FL[i].Name + ' to ' + NewName + ' ' + E.Message);
-                Src.Free;
-                Src := nil;
-                Dest.Free;
-                Dest := nil;
-                DeleteFile(IncludeTrailingPathDelimiter(Target) + ExtractFileName(FL[0].Name));
+                FreeAndNil(Src);
+                FreeAndNil(Dest);
+                DeleteFile(NewName);
                 NotCopied := 1;
                 Msg := E.Message;
                 Break;
               end;
             end;
           end;
-          PG2.Free;
-          FreeMem(Buffer);
         end;
         if NotCopied > 0 then
         begin
-          if NotCopied = 1 then
+          if (NotCopied = 1) and (Msg <> '') then
             ShowMessage('Error: ' + Msg)
           else
             ShowMessage('Can''t move ' + IntToStr(NotCopied) + ' files/dirs');
         end
         else
         begin
-          if LogEnabled then LogOut('2. step move delete files');
+          if LogEnabled then LogOut('2. step move delete dirs');
           for i := FL.Count - 1 downto 0 do
-            DeleteFile(IncludeTrailingPathDelimiter(FCurrentPath) + ExcludeTrailingPathDelimiter(FL[i].Name));
+            if FL[i].EType = etDir then
+              DeleteFile(IncludeTrailingPathDelimiter(FCurrentPath) + ExcludeTrailingPathDelimiter(FL[i].Name));
         end;
-        Update(True);
-        OtherSide.Update(True);
       end;
     end;
   finally
+    PG2.Free;
+    PG.Free;
+    Src.Free;
+    Dest.Free;
+    FreeMem(Buffer);
     FL.Free;
-    Update(False);
-    OtherSide.Update(False);
+    Update(NeedsReload);
+    OtherSide.Update(NeedsReload);
   end;
 end;
 

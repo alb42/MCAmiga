@@ -11,7 +11,7 @@ procedure CreateAllDir(AName: string);
 // Recursively Delete a complete Temp directory (contents and directory)
 procedure DeleteAll(TempName: string);
 
-function OverwriteText(Src, dest: string): string;
+function OverwriteText(Src, Dest: string): string;
 
 procedure ConvertChar(var c: Char); inline;
 procedure ConvertCharBack(var c: Char); inline;
@@ -35,16 +35,20 @@ var
   FS: TFileStream;
 begin
   Result := False;
-  FS := nil;
   try
-    SetLength(Magic, Length(ExecStart));
-    FillChar(Magic[0], Length(Magic), 0);
-    //
-    FS := TFileStream.Create(AFileName, fmOpenRead);
-    FS.Read(Magic[0], Length(Magic));
-    Result := CompareMem(@Magic[0], @ExecStart[0], Length(ExecStart));
-  finally
-    FS.Free;
+    FS := nil;
+    try
+      SetLength(Magic, Length(ExecStart));
+      FillChar(Magic[0], Length(Magic), 0);
+      //
+      FS := TFileStream.Create(AFileName, fmOpenRead);
+      FS.Read(Magic[0], Length(Magic));
+      Result := CompareMem(@Magic[0], @ExecStart[0], Length(ExecStart));
+    finally
+      FS.Free;
+    end;
+  except
+    ;
   end;
 end;
 
@@ -157,7 +161,7 @@ begin
       Name := SL[i]
     else
       Name := IncludeTrailingPathDelimiter(Name) + SL[i];
-    if not FileExists(Name) then
+    if not DirectoryExists(Name) then
       SysUtils.CreateDir(Name);
   end;
   SL.Free;
@@ -167,19 +171,22 @@ procedure DeleteAll(TempName: string);
 var
   FindInfo: TSearchRec;
 begin
-  if FindFirst(IncludeTrailingPathDelimiter(TempName) + '*', faAnyFile and faDirectory, FindInfo) = 0 then
+  if FindFirst(IncludeTrailingPathDelimiter(TempName) + '*', faAnyFile, FindInfo) = 0 then
   begin
-    repeat
-      if (FindInfo.Attr and faDirectory) <> 0 then
-        DeleteAll(IncludeTrailingPathDelimiter(TempName) + FindInfo.Name)
-      else
-      begin
-        DeleteFile(IncludeTrailingPathDelimiter(TempName) + FindInfo.Name);
-      end;
-    until FindNext(FindInfo) <> 0;
-    FindClose(FindInfo);
+    try
+      repeat
+        if (FindInfo.Attr and faDirectory) <> 0 then
+          DeleteAll(IncludeTrailingPathDelimiter(TempName) + FindInfo.Name)
+        else
+        begin
+          DeleteFile(IncludeTrailingPathDelimiter(TempName) + FindInfo.Name);
+        end;
+      until FindNext(FindInfo) <> 0;
+    finally
+      FindClose(FindInfo);
+    end;
   end;
-  DeleteFile(Tempname);
+  DeleteFile(ExcludeTrailingPathDelimiter(Tempname));
 end;
 
 function GetFileSize(const Name: string): Int64;
@@ -196,20 +203,20 @@ begin
   Unlock(DirLock);
 end;
 
-function OverwriteText(Src, dest: string): string;
+function OverwriteText(Src, Dest: string): string;
 var
-  fileDate: Int64;
+  FileDate: Int64;
   Size: Int64;
 begin
   Result := '';
   if Src <> '' then
   begin
     Result := '     New:      ';
-    fileDate := FileAge(Src);
-    if fileDate > -1 then
-      Result := Result + FormatDateTime('YYYY-MM-DD hh:nn:ss', FileDateToDateTime(fileDate))
+    FileDate := FileAge(Src);
+    if FileDate > -1 then
+      Result := Result + FormatDateTime('YYYY-MM-DD hh:nn:ss', FileDateToDateTime(FileDate))
     else
-      Result := '               ';
+      Result := Result + '               ';
     Size := GetFileSize(Src);
     if Size >= 0 then
       Result := Result + '    ' + IntToStr(Size) + ' bytes     '#13#10
@@ -217,14 +224,14 @@ begin
       Result := '';
   end;
 
-  if dest <> '' then
+  if Dest <> '' then
   begin
     Result := Result + '     Existing: ';
-    fileDate := FileAge(dest);
-    if fileDate > -1 then
-      Result := Result + FormatDateTime('YYYY-MM-DD hh:nn:ss', FileDateToDateTime(fileDate))
+    FileDate := FileAge(Dest);
+    if FileDate > -1 then
+      Result := Result + FormatDateTime('YYYY-MM-DD hh:nn:ss', FileDateToDateTime(FileDate))
     else
-      Result := '               ';
+      Result := Result + '               ';
     Result := Result + '    ' + IntToStr(GetFileSize(dest)) + ' bytes     '#13#10;
   end;
 end;

@@ -60,6 +60,7 @@ type
     procedure FindBinary(SearchString: string; FromWhere: Integer);
     procedure SearchBinaryPosition(Posi: LongInt; Len: LongInt);
     procedure SearchTextPosition(Posi: LongInt; Len: LongInt);
+    procedure DrawPascalLine(y: Integer; const Line: string);
   private
     FromSel, ToSel: TPoint;
     LastTextSearch: string;
@@ -75,6 +76,133 @@ type
     property StartLine: Integer read FStartLine write SetStartLine;
     property CurrentByte: LongWord read FCurrentByte write SetCurrentByte;
   end;
+
+const
+  PascalKeywords: array[0..39] of string = (
+    'and', 'array', 'begin', 'case', 'class', 'const', 'constructor',
+    'destructor', 'div', 'do', 'downto', 'else', 'end', 'except',
+    'exit', 'finally', 'for', 'function', 'if', 'implementation',
+    'in', 'inherited', 'interface', 'mod', 'nil', 'not', 'of',
+    'or', 'procedure', 'program', 'record', 'repeat', 'then',
+    'to', 'try', 'until', 'uses', 'var', 'while', 'with'
+  );
+
+function IsPascalKeyword(const WordStr: string): Boolean;
+var
+  i: Integer;
+  LowWord: string;
+begin
+  LowWord := LowerCase(WordStr);
+  for i := 0 to High(PascalKeywords) do
+  begin
+    if LowWord = PascalKeywords[i] then
+      Exit(True);
+  end;
+  Result := False;
+end;
+
+procedure TFileViewer.DrawPascalLine(y: Integer; const Line: string);
+var
+  i, StartIdx, Len: Integer;
+  WordBuf: string;
+  c: Char;
+begin
+  Len := Length(Line);
+  i := 1;
+  BGPen := GetColor(BackgroundColor);
+
+  while i <= Len do
+  begin
+    c := Line[i];
+
+    // 1. one line comment (// ...) -> rest of line is green
+    if (c = '/') and (i < Len) and (Line[i + 1] = '/') then
+    begin
+      FGPen := Green;
+      SetTextA(i - 1, y, Copy(Line, i, Len - i + 1));
+      Exit;
+    end;
+
+    // 2. one line block comment ({ ... } oder (* ... *)) -> green, multiline not supported until now
+    if (c = '{') or ((c = '(') and (i < Len) and (Line[i + 1] = '*')) then
+    begin
+      StartIdx := i;
+      FGPen := Green;
+      if c = '{' then
+      begin
+        while (i <= Len) and (Line[i] <> '}') do
+          Inc(i);
+        if i <= Len then Inc(i); // include '}'
+      end
+      else
+      begin
+        Inc(i, 2);
+        while (i < Len) and not ((Line[i] = '*') and (Line[i + 1] = ')')) do
+          Inc(i);
+        if i < Len then Inc(i, 2) else i := Len + 1;
+      end;
+      SetTextA(StartIdx - 1, y, Copy(Line, StartIdx, i - StartIdx));
+      Continue;
+    end;
+
+    // 3. Strings ('...') -> Cyan
+    if c = '''' then
+    begin
+      StartIdx := i;
+      Inc(i);
+      while i <= Len do
+      begin
+        if Line[i] = '''' then
+        begin
+          Inc(i);
+          // double quotation mark ('') in a string -> ignore
+          if (i <= Len) and (Line[i] = '''') then
+            Inc(i)
+          else
+            Break;
+        end
+        else
+          Inc(i);
+      end;
+      FGPen := Cyan;
+      SetTextA(StartIdx - 1, y, Copy(Line, StartIdx, i - StartIdx));
+      Continue;
+    end;
+
+    // 4. numbers (Decimal & Hex with $) -> Magenta / red
+    if (c in ['0'..'9']) or ((c = '$') and (i < Len) and (Line[i + 1] in ['0'..'9', 'a'..'f', 'A'..'F'])) then
+    begin
+      StartIdx := i;
+      Inc(i);
+      while (i <= Len) and (Line[i] in ['0'..'9', 'a'..'f', 'A'..'F', '.']) do
+        Inc(i);
+      FGPen := LightMagenta;
+      SetTextA(StartIdx - 1, y, Copy(Line, StartIdx, i - StartIdx));
+      Continue;
+    end;
+
+    // 5. keywords and reserved words -> Keywords Yellow, normal reserved words White
+    if c in ['a'..'z', 'A'..'Z', '_'] then
+    begin
+      StartIdx := i;
+      while (i <= Len) and (Line[i] in ['a'..'z', 'A'..'Z', '0'..'9', '_']) do
+        Inc(i);
+      WordBuf := Copy(Line, StartIdx, i - StartIdx);
+      if IsPascalKeyword(WordBuf) then
+        FGPen := Yellow
+      else
+        FGPen := White;
+      SetTextA(StartIdx - 1, y, WordBuf);
+      Continue;
+    end;
+
+    // 6. everything else (Operators, brackets, spaces) -> gray
+    FGPen := LightGray;
+    ConvertChar(c);
+    SetChar(i - 1, y, c);
+    Inc(i);
+  end;
+end;
 
 procedure FileViewer(AFileName: string; ASearch: string = ''; Posi: LongInt = -1);
 begin
@@ -192,6 +320,11 @@ var
   LastSpace: LongInt;
   LineStart: LongInt;
 begin
+  if MemLineLength <> ScreenWidth + 10 then
+  begin
+    MemLineLength := ScreenWidth + 10;
+    MemLine := ReAllocMem(MemLine, MemLineLength);
+  end;
   LineStarts.Clear;
   P := Buffer;
   LineStarts.Add(P);
@@ -333,7 +466,14 @@ begin
         end
         else
         begin
-          SetTextA(0, i + 1, s);
+          if WithHighlighter and (Highlighter = hiPascal) then
+            DrawPascalLine(i + 1, s)
+          else
+          begin
+            SetHighlighterColor(s);
+            SetTextA(0, i + 1, s);
+          end;
+          //SetTextA(0, i + 1, s);
         end;
       end
       else
@@ -535,24 +675,31 @@ end;
 function TFileViewer.GetTextLine(Line: Integer): string;
 var
   StartPC, EndPC: PByte;
-  i: Integer;
+  Len, i: Integer;
 begin
+  if (BufferSize = 0) or not InRange(Line, 0, LineStarts.Count - 1) then
+    Exit('');
   StartPC := LineStarts[Line];
   if Line + 1 >= LineStarts.Count then
     EndPC := Buffer + BufferSize
   else
     EndPC := LineStarts[Line + 1];
+  Len := Min(MemLineLength - 1, EndPC - StartPC); // -1 for #0-Terminator
   FillChar(MemLine^, MemLineLength, 0);
-  Move(StartPC^, MemLine^, Min(MemLineLength, EndPC - StartPC));
-  for i := 0 to Min(MemLineLength, EndPC - StartPC - 1) do
+  if Len > 0 then
   begin
-    if MemLine[i] = #0 then
-      MemLine[i] := '.';
-    if MemLine[i] = #10 then
-      MemLine[i] := ' ';
+    Move(StartPC^, MemLine^, Len);
+    for i := 0 to Len - 1 do
+    begin
+      if MemLine[i] = #0 then
+        MemLine[i] := '.';
+      if MemLine[i] = #10 then
+        MemLine[i] := ' ';
+    end;
   end;
   Result := MemLine;
 end;
+
 
 procedure TFileViewer.FindBinary(SearchString: string; FromWhere: Integer);
 var
@@ -682,6 +829,8 @@ var
   s: string;
   Found: Boolean;
 begin
+  if LastTextSearch <> '' then
+    Exit;
   FromSel := Point(-1,-1);
   ToSel := Point(-1,-1);
   Found := False;
@@ -805,9 +954,12 @@ begin
   FS.Position := 0;
   BufferSize := FS.Size;
   NumBytes := BufferSize;
-  Buffer := AllocMem(BufferSize);
+  Buffer := AllocMem(BufferSize + 1);
   if not Assigned(Buffer) then
+  begin
+    FS.Free;
     Exit;
+  end;
   FS.Read(Buffer^, FS.Size);
   FS.Free;
   IsASCII := True;
@@ -863,7 +1015,7 @@ begin
           if Mode = vmText then
             StartLine := StartLine - 1;
           if Mode = vmHex then
-            CurrentByte := Max(0, CurrentByte - NumBytesPerLine);
+            CurrentByte := Max(0, Int64(CurrentByte) - NumBytesPerLine);
         end;
         kbdDown: begin
           FUntilByte := 0;
@@ -880,7 +1032,7 @@ begin
         kbdLeft: begin
           FUntilByte := 0;
           if Mode = vmHex then
-            CurrentByte := Max(0, CurrentByte - 1);
+            CurrentByte := Max(0, Int64(CurrentByte) - 1);
         end;
         kbdPgUp, $39, $8D00:begin
           FUntilByte := 0;
