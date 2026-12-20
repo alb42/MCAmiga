@@ -18,6 +18,8 @@ procedure ConvertCharBack(var c: Char); inline;
 
 function IsExecutable(AFilename: string): Boolean;
 
+function GetFileProtection(const AFileName: string; out AProtection: LongInt): Boolean;
+
 implementation
 
 const
@@ -233,6 +235,33 @@ begin
     else
       Result := Result + '               ';
     Result := Result + '    ' + IntToStr(GetFileSize(dest)) + ' bytes     '#13#10;
+  end;
+end;
+
+function GetFileProtection(const AFileName: string; out AProtection: LongInt): Boolean;
+var
+  FLock: BPTR;
+  FIB: PFileInfoBlock;
+begin
+  Result := False;
+  AProtection := 0;
+  FLock := Lock(PChar(AFileName), ACCESS_READ);
+  if FLock = 0 then
+    Exit;
+  try
+    FIB := AllocDosObject(DOS_FIB, nil);
+    if Assigned(FIB) then
+    try
+      if Examine(FLock, FIB) then
+      begin
+        AProtection := FIB^.fib_Protection;
+        Result := True;
+      end;
+    finally
+      FreeDosObject(DOS_FIB, FIB);
+    end;
+  finally
+    UnLock(FLock);
   end;
 end;
 

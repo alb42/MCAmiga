@@ -5,12 +5,12 @@ unit dialogunit;
 interface
 
 uses
-  Utility, AmigaDos, FileListUnit, Intuition, strutils,
+  Utility, AmigaDos, FileListUnit, Intuition, strutils, exec,
   Types, Classes, SysUtils, Video, Keyboard, Mouse, Math, EventUnit;
 
 const
-  NumVERSION = '1.0';
-  VERSION = '$VER: MCAmiga 1.0 (28.08.2022)';
+  NumVERSION = '1.1';
+  VERSION = '$VER: MCAmiga 1.1 (09.12.2026)';
 
 type
                 //yes     no,    yes to All    No to all      Abort   None
@@ -69,6 +69,16 @@ type
   { TAskQuestion }
   // Dialog asking a Yes/No Question
   TAskQuestion = class(TShowMessage)
+  protected
+    procedure ConfigureButtons; override;
+  end;
+
+    { TAskQuestion }
+  // Dialog asking a Yes/No Question
+
+  { TAskQuestionAbort }
+
+  TAskQuestionAbort = class(TShowMessage)
   protected
     procedure ConfigureButtons; override;
   end;
@@ -167,6 +177,7 @@ type
     // events
     procedure LhaPackEvent;    // pack selected files as lha to dest
     procedure LzxPackEvent;    // pack selected files as lzx to dest
+    procedure ProtectEditor;
     procedure ShellEvent;      // Open a new shell
     procedure StartProgEvent;  // start a program with the current file as argument
     procedure UnpackArchive;   // Unpack current archive to dest
@@ -183,10 +194,34 @@ type
     function Execute: TDialogResult; override; // Start the tools menu
   end;
 
+  { TAskProtection }
+
+  TAskProtection = class(TAskMultipleQuestion)
+  private
+    FFileName: string;
+    FMultipleFiles: Boolean;
+    FProtection: LongInt;
+    FBitIndex: Integer; // 0..7 for h, s, p, a, r, w, e, d
+    function IsBitSet(Idx: Integer): Boolean;
+    procedure ToggleBit(Idx: Integer);
+  protected
+    procedure ProcessMouse(MouseEvent: TMouseEvent); override;
+    procedure ConfigureButtons; override;
+  public
+    procedure Paint; override;
+    function Execute: TDialogResult; override;
+    property FileName: string read FFileName write FFileName;
+    property Protection: LongInt read FProtection write FProtection;
+    property MultipleFiles: Boolean read FMultipleFiles write FMultipleFiles;
+  end;
+
 // Shortcuts for easy use of the dialogs
 
 // ask a Yes/No Question
 function AskQuestion(AText: string): Boolean; // yes = true, no = False;
+
+// ask a Yes/No/Abort Question
+function AskQuestionAbort(AText: string): TDialogResult;
 
 // ask a Yes/YesToAll/No/NoToAll/Cancel Question, (e.g. overwrite message)
 function AskMultipleQuestion(AText: string): TDialogResult;
@@ -211,6 +246,9 @@ procedure NonWaitMessage(AText: string);
 
 // Show tools menu
 procedure ShowTools(SrcPanel, DestPanel: TFileList);
+
+// ask for protection bits, AProtection compatible to GetProtection/SetProtection in AmigaDOS
+function AskProtection(const AFileName: string; AMultipleFile: Boolean; var AProtection: LongInt): TDialogResult;
 
 // constants for dialog borders and contents drawing
 const
@@ -354,6 +392,19 @@ begin
   end;
 end;
 
+function AskQuestionAbort(AText: string): TDialogResult;
+begin
+  with TAskQuestionAbort.Create do
+  begin
+    try
+      Text := AText;
+      Result := Execute;
+    finally
+      Free;
+    end;
+  end;
+end;
+
 function AskMultipleQuestion(AText: string): TDialogResult;
 begin
   with TAskMultipleQuestion.Create do
@@ -418,6 +469,27 @@ begin
   end;
 end;
 
+{ TAskQuestionAbort }
+
+procedure TAskQuestionAbort.ConfigureButtons;
+begin
+  SetLength(ButtonsArray, 3);
+  ButtonsArray[0].Rect := Rect(Mid.x - 9, WindowRect.Bottom, Mid.X - 4, WindowRect.Bottom + 1);
+  ButtonsArray[0].Pressed := False;
+  ButtonsArray[0].Title := 'Yes';
+  ButtonsArray[0].Result := mrOK;
+
+  ButtonsArray[1].Rect := Rect(Mid.x - 3, WindowRect.Bottom, Mid.x + 3, WindowRect.Bottom + 1);
+  ButtonsArray[1].Pressed := False;
+  ButtonsArray[1].Title := 'No';
+  ButtonsArray[1].Result := mrCancel;
+
+  ButtonsArray[2].Rect := Rect(Mid.x + 4, WindowRect.Bottom, Mid.x + 9, WindowRect.Bottom + 1);
+  ButtonsArray[2].Pressed := False;
+  ButtonsArray[2].Title := 'Abort';
+  ButtonsArray[2].Result := mrAbort;
+end;
+
 { TToolsMenu }
 
 procedure TToolsMenu.AddToolsEntry(Name: string; Event: TToolsEvent);
@@ -438,6 +510,12 @@ end;
 procedure TToolsMenu.LzxPackEvent;
 begin
   SrcP.PackArchive(atLZX);
+end;
+
+
+procedure TToolsMenu.ProtectEditor;
+begin
+  SrcP.StartProtectEditor;
 end;
 
 procedure TToolsMenu.ShellEvent;
@@ -666,6 +744,7 @@ begin
   AddToolsEntry('Find Files', @SearchStart);
   AddToolsEntry('Select Icons of selected files', @SelectInfo);
   AddToolsEntry('Diff Files', @DiffViewer);
+  AddToolsEntry('Protection Bits', @ProtectEditor);
 end;
 
 function TToolsMenu.Execute: TDialogResult;
@@ -1358,7 +1437,9 @@ begin
       if PtInRect(ButtonsArray[i].Rect, Point(MouseEvent.x, MouseEvent.y)) then
       begin
         if SelectedButton = i then
-          ButtonsArray[i].Pressed := True
+        begin
+          ButtonsArray[i].Pressed := True;
+        end
         else
         begin
           SelectedButton := i;
@@ -1424,6 +1505,248 @@ begin
     Sleep(25);
   until False;
 end;
+
+const
+  FIBF_HIDDEN = 128;
+  ProtChars: array[0..7] of Char = ('h', 's', 'p', 'a', 'r', 'w', 'e', 'd');
+  ProtMasks: array[0..7] of LongInt = (
+    FIBF_HIDDEN, FIBF_SCRIPT, FIBF_PURE, FIBF_ARCHIVE,
+    FIBF_READ, FIBF_WRITE, FIBF_EXECUTE, FIBF_DELETE
+  );
+  // Auf dem Amiga sind r, w, e, d (Index 4..7) invertiert (0 = aktiv, 1 = gesperrt)
+  ProtInverted: array[0..7] of Boolean = (
+    False, False, False, False, True, True, True, True
+  );
+
+function AskProtection(const AFileName: string; AMultipleFile: Boolean; var AProtection: LongInt): TDialogResult;
+var
+  Dlg: TAskProtection;
+begin
+  Dlg := TAskProtection.Create;
+  try
+    Dlg.Text := AFileName;
+    Dlg.MultipleFiles := AMultipleFile;
+    Dlg.FileName := AFileName;
+    Dlg.Protection := AProtection;
+    Result := Dlg.Execute;
+    if Result in [mrOK, mrAll] then
+      AProtection := Dlg.Protection;
+  finally
+    Dlg.Free;
+  end;
+end;
+
+{ TAskProtection }
+
+procedure TAskProtection.ConfigureButtons;
+begin
+  if FMultipleFiles then
+  begin
+    SetLength(ButtonsArray, 4);
+    ButtonsArray[0].Rect := Rect(Mid.x - 22, WindowRect.Bottom, Mid.X - 17, WindowRect.Bottom + 1);
+    ButtonsArray[0].Pressed := False;
+    ButtonsArray[0].Title := 'Use';
+    ButtonsArray[0].Result := mrOK;
+
+    ButtonsArray[1].Rect := Rect(Mid.x - 16, WindowRect.Bottom, Mid.x - 12, WindowRect.Bottom + 1);
+    ButtonsArray[1].Pressed := False;
+    ButtonsArray[1].Title := 'Skip';
+    ButtonsArray[1].Result := mrCancel;
+
+    ButtonsArray[2].Rect := Rect(Mid.x - 9, WindowRect.Bottom, Mid.x + 3, WindowRect.Bottom + 1);
+    ButtonsArray[2].Pressed := False;
+    ButtonsArray[2].Title := 'Use for All';
+    ButtonsArray[2].Result := mrAll;
+
+    ButtonsArray[3].Rect := Rect(Mid.x + 16, WindowRect.Bottom, Mid.x + 23, WindowRect.Bottom + 1);
+    ButtonsArray[3].Pressed := False;
+    ButtonsArray[3].Title := 'Abort';
+    ButtonsArray[3].Result := mrAbort;
+  end
+  else
+  begin
+    SetLength(ButtonsArray, 2);
+    ButtonsArray[0].Rect := Rect(Mid.x - 6, WindowRect.Bottom, Mid.X - 1, WindowRect.Bottom + 1);
+    ButtonsArray[0].Pressed := False;
+    ButtonsArray[0].Title := 'Use';
+    ButtonsArray[0].Result := mrOK;
+
+    ButtonsArray[1].Rect := Rect(Mid.x + 2, WindowRect.Bottom, Mid.x + 9, WindowRect.Bottom + 1);
+    ButtonsArray[1].Pressed := False;
+    ButtonsArray[1].Title := 'Cancel';
+    ButtonsArray[1].Result := mrCancel;
+  end;
+end;
+
+function TAskProtection.IsBitSet(Idx: Integer): Boolean;
+var
+  RawSet: Boolean;
+begin
+  RawSet := (FProtection and ProtMasks[Idx]) <> 0;
+  if ProtInverted[Idx] then
+    Result := not RawSet
+  else
+    Result := RawSet;
+end;
+
+procedure TAskProtection.ToggleBit(Idx: Integer);
+begin
+  if InRange(Idx, 0, 7) then
+  begin
+    FBitIndex := Idx;
+    FProtection := FProtection xor ProtMasks[Idx];
+  end;
+end;
+
+procedure TAskProtection.Paint;
+var
+  i, BoxX, BoxY: Integer;
+  c: Char;
+  DisplayName: string;
+begin
+  WindowRect := Rect(
+    (ScreenWidth div 2) - 25,
+    (ScreenHeight div 2) - 2,
+    (ScreenWidth div 2) + 25,
+    (ScreenHeight div 2) + 3
+  );
+
+  mid.x := ScreenWidth div 2;
+  mid.y := ScreenHeight div 2;
+
+  BGPen := LightGray;
+  FGPen := Black;
+  DrawWindowBorder;
+
+  // Dateiname shortend
+  FGPen := Black;
+  BGPen := LightGray;
+  DisplayName := LimitName(FFileName, InnerRect.Width - 4, True);
+  SetTextA(InnerRect.Left + 1, InnerRect.Top, DisplayName);
+
+  // the 8 Protection-Bits draw around the center h s p a r w e d
+  BoxX := InnerRect.Left + ((InnerRect.Width - (8 * 3)) div 2);
+  BoxY := InnerRect.Top + 2;
+
+  for i := 0 to 7 do
+  begin
+    if IsBitSet(i) then
+      c := ProtChars[i]
+    else
+      c := '-';
+
+    if i = FBitIndex then
+    begin
+      FGPen := White;
+      BGPen := Blue;
+    end
+    else
+    begin
+      FGPen := Black;
+      BGPen := LightGray;
+    end;
+    SetChar(BoxX + i * 3, BoxY, ' ');
+    SetChar(BoxX + i * 3 + 1, BoxY, c);
+    SetChar(BoxX + i * 3 + 2, BoxY, ' ');
+  end;
+
+  DrawButtons;
+  UpdateScreen(False);
+end;
+
+procedure TAskProtection.ProcessMouse(MouseEvent: TMouseEvent);
+var
+  BoxX, BoxY, ClickedIdx: Integer;
+begin
+  if (MouseEvent.Action = MouseActionDown) and (MouseEvent.buttons = MouseLeftButton) then
+  begin
+    BoxX := InnerRect.Left + ((InnerRect.Width - (8 * 3)) div 2);
+    BoxY := InnerRect.Top + 2;
+    // click on the protection bits
+    if (MouseEvent.y = BoxY) and InRange(MouseEvent.x, BoxX, BoxX + 8 * 3 - 1) then
+    begin
+      ClickedIdx := (MouseEvent.x - BoxX) div 3;
+      ToggleBit(ClickedIdx);
+      Paint;
+      Exit;
+    end;
+  end;
+
+  // Button clicks to previous
+  inherited ProcessMouse(MouseEvent);
+end;
+
+function TAskProtection.Execute: TDialogResult;
+var
+  Key: TKeyEvent;
+  c: Char;
+  i: Integer;
+begin
+  FBitIndex := 0;
+  SelectedButton := 0;
+  SetLength(ButtonsArray, 0);
+  Result := mrCancel;
+
+  Paint;
+  repeat
+    Key := PollNextKey;
+    if Key > 0 then
+    begin
+      case (TranslateKeyEvent(Key) and $FFFF) of
+        kbdLeft, $34: begin
+          FBitIndex := (FBitIndex + 7) mod 8;
+          Paint;
+        end;
+        kbdRight, $36: begin
+          FBitIndex := (FBitIndex + 1) mod 8;
+          Paint;
+        end;
+        $20: begin // Space -> switch current bit
+          ToggleBit(FBitIndex);
+          Paint;
+        end;
+        $0F09, $0F00: begin // TAB -> Toggle buttons
+          SelectedButton := (SelectedButton + 1) mod Length(ButtonsArray);
+          Paint;
+        end;
+        $1C0D, $000D: begin // Enter -> Fire Button
+          if InRange(SelectedButton, 0, High(ButtonsArray)) then
+          begin
+            Result := ButtonsArray[SelectedButton].Result;
+            Break;
+          end;
+        end;
+        kbdF10, $011B: begin // ESC / F10 -> Cancel
+          Result := mrCancel;
+          Break;
+        end;
+        else
+        begin
+          // Buchstaben h, s, p, a, r, w, e, d switch directly
+          c := LowerCase(Chr(TranslateKeyEvent(Key) and $FF));
+          for i := 0 to 7 do
+          begin
+            if c = ProtChars[i] then
+            begin
+              ToggleBit(i);
+              Paint;
+              Break;
+            end;
+          end;
+        end;
+      end;
+    end;
+
+    // Pchek if one of the buttons where pressed by mouse see there
+    for i := 0 to High(ButtonsArray) do
+    begin
+      if ButtonsArray[i].Pressed then
+        Exit(ButtonsArray[i].Result);
+    end;
+    Sleep(25);
+  until False;
+end;
+
 
 end.
 

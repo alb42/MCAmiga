@@ -7,7 +7,7 @@ interface
 uses
   AmigaDOS, Exec, Utility, Intuition,
   Video, Keyboard, Classes, SysUtils, Math, fgl, StrUtils, Mouse,
-  ArchiveUnit, LoggingUnit;
+  ArchiveUnit, LoggingUnit, editorunit;
 
 
 type
@@ -148,6 +148,7 @@ type
     function CheckForArchiveEnter(AName: string): Boolean;  // Check if a Entry is an archive and enter it (FArchive is assigned )
 
     procedure PackArchive(Format: TArchiveType);     // Tools Entries to pack a new lha/lzx
+    procedure StartProtectEditor;
 
     procedure CopyFiles;      // F5 - copy selected entries to other panel)
     procedure MoveFiles;      // F6 - move selected entries to other panel
@@ -1371,6 +1372,60 @@ begin
   end;
 end;
 
+procedure TFileList.StartProtectEditor;
+var
+  FL: TEntryList;
+  Dirs, Files, i: integer;
+  Size: Int64;
+  ProtBits: LongInt;
+  s: String;
+  DGResult: TDialogResult;
+begin
+  if InArchive then
+  begin
+    ShowMessage('Protection bits in archives not supported.');
+    Exit;
+  end;
+  FL := TEntryList.Create(True);
+  try
+    DoListOfSelectedFile(False, FL, Dirs, Files, Size);
+    if FL.Count = 0 then
+    begin
+      ShowMessage('Nothing selected.');
+      Exit;
+    end;
+    if FL.Count = 1 then
+    begin
+      s := IncludeTrailingPathDelimiter(FCurrentPath) + FL[0].Name;
+      if GetFileProtection(s, ProtBits) then
+      begin
+        if AskProtection(s, False, ProtBits) in [mrOK, mrAll] then
+          SetProtection(s, ProtBits);
+      end;
+    end
+    else
+    begin
+      DGResult := mrNone;
+      for i := 0 to FL.Count - 1 do
+      begin
+        s := IncludeTrailingPathDelimiter(FCurrentPath) + FL[i].Name;
+        if DGResult <> mrAll then
+        begin
+          if not GetFileProtection(s, ProtBits) then
+            Continue;
+          DGResult := AskProtection(FL[i].Name, i < Fl.Count - 1, ProtBits);
+        end;
+        case DGResult of
+          mrOK, mrAll: SetProtection(PChar(s), ProtBits);
+          mrAbort: Exit;
+        end;
+      end;
+    end;
+  finally
+    FL.Free;
+  end;
+end;
+
 //############ Make Dir
 procedure TFileList.MakeDir;
 var
@@ -1958,6 +2013,11 @@ begin
       try
         if InArchive then
         begin
+          if FArchive.IsReadOnly then
+          begin
+            ShowMessage('Writing for that archive type is not supported.');
+            Exit;
+          end;
           TempName := GetTempFileName('t:','mcfile');
           BasePath := IncludeTrailingPathDelimiter(Copy(FCurrentPath, Pos(#10, FCurrentPath) + 2, Length(FCurrentPath)));
           FArchive.ExtractFile(BasePath + FFileList[FActiveElement].Name, TempName);
@@ -1966,7 +2026,12 @@ begin
         else
           FileN := IncludeTrailingPathDelimiter(FCurrentPath) + FFileList[FActiveElement].Name;
         if OpenWithProgram = '' then
-          ShowMessage('No Editor set')
+        begin
+          // Archiv-Support funktioniert genauso wie bei ViewFile!
+          FileEditor(FileN);
+          if InArchive then
+              FArchive.PackFile(TempName, BasePath + FFileList[FActiveElement].Name);
+        end
         else
         begin
           // message without waiting

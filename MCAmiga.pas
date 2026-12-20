@@ -7,7 +7,7 @@ uses
   {$if defined(Amiga68k) or defined(MorphOS) or defined(AROS)}
   xad, xadarchive,
   {$endif}
-  FileListUnit, dialogunit, EventUnit, archiveunit, ViewerUnit, diffviewerunit, colorunit, LoggingUnit;
+  FileListUnit, dialogunit, EventUnit, archiveunit, ViewerUnit, diffviewerunit, colorunit, LoggingUnit, editorunit, syntaxunit;
 
 var
   Src: TFileList;
@@ -415,27 +415,25 @@ begin
   end;
 end;
 
+type
+  TStartMode = (smNormal, smView, smDiff, smEdit);
+
 // Main procedure of MCAmiga
 procedure StartMe;
 var
   Mode: TVideoMode;
   VideoFontHeight, x,y: LongInt;
-  Diffmode: Boolean;
-  ViewMode: Boolean;
+  StartMode: TStartMode;
 begin
   Left := nil;
   Right := nil;
-  Diffmode := False;
-  ViewMode := False;
+  StartMode := smNormal;
   if ParamCount > 0 then
   begin
-    if ParamStr(1) = 'diff' then
-    begin
-      Diffmode := True;
-    end else
-    if ParamStr(1) = 'view' then
-    begin
-      Viewmode := True;
+    case ParamStr(1) of
+      'diff': StartMode := smDiff;
+      'view': StartMode := smView;
+      'edit': StartMode := smEdit;
     end;
   end;
   LockScreenUpdate;
@@ -493,51 +491,63 @@ begin
     if not DefWinSize.IsEmpty then
       Intuition.ChangeWindowBox(VideoWindow, DefWinSize.Left, DefWinSize.Top, DefWinSize.Width, DefWinSize.Height);
 
-    if Diffmode then
-    begin
-      if (ParamCount = 3) and FileExists(ParamStr(2)) and FileExists(ParamStr(3)) then
-      begin
-        UnlockScreenUpdate;
-        with TDiffViewer.Create do
+    case StartMode of
+      smDiff:
         begin
-          try
-            Execute(ParamStr(2), PAramStr(3));
-          except
-            on E:Exception do
-              ShowMessage('Error load files to compare: '#10 + e.Message);
-          end;
-          Free;
+          if (ParamCount = 3) and FileExists(ParamStr(2)) and FileExists(ParamStr(3)) then
+          begin
+            UnlockScreenUpdate;
+            with TDiffViewer.Create do
+            begin
+              try
+                Execute(ParamStr(2), PAramStr(3));
+              except
+                on E:Exception do
+                  ShowMessage('Error load files to compare: '#10 + e.Message);
+              end;
+              Free;
+            end;
+          end
+          else
+            writeln('MCAmiga diff viewer usage: ' + ExtractFileName(ParamStr(0)) + ' diff <file1> <file2>');
         end;
-      end
+      smView:
+        begin
+          if (ParamCount = 2) and FileExists(ParamStr(2)) then
+          begin
+            UnlockScreenUpdate;
+            FileViewer(ParamStr(2));
+          end
+          else
+            writeln('MCAmiga viewer usage: ' + ExtractFileName(ParamStr(0)) + ' view <file1>');
+        end;
+      smEdit:
+        begin
+          if (ParamCount = 2) and FileExists(ParamStr(2)) then
+          begin
+            UnlockScreenUpdate;
+            FileEditor(ParamStr(2));
+          end
+          else
+            writeln('MCAmiga editor usage: ' + ExtractFileName(ParamStr(0)) + ' edit <file1>');
+        end;
       else
-        writeln('MCAmiga diff viewer usage: ' + ExtractFileName(ParamStr(0)) + ' diff <file1> <file2>');
-    end
-    else
-    if Viewmode then
-    begin
-      if (ParamCount = 2) and FileExists(ParamStr(2)) then
       begin
+        // all done lets draw
         UnlockScreenUpdate;
-        FileViewer(ParamStr(2));
-      end
-      else
-        writeln('MCAmiga viewer usage: ' + ExtractFileName(ParamStr(0)) + ' view <file1>');
-    end
-    else
-    begin
-      // all done lets draw
-      UnlockScreenUpdate;
-      UpdateScreen(True);
+        UpdateScreen(True);
 
-      Right.ActiveElement := 0;
-      Left.IsActive := True;
+        Right.ActiveElement := 0;
+        Left.IsActive := True;
 
-      // Activate the App Window
-      MakeAppWindow;
-      // run the main event cycle
-      RunApp;
-      // Application is closed, remove everything
-      DestroyAppWindow;
+        // Activate the App Window
+        MakeAppWindow;
+        // run the main event cycle
+        RunApp;
+        // Application is closed, remove everything
+        DestroyAppWindow;
+      end;
+
     end;
   //
   finally

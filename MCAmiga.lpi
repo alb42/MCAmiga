@@ -95,6 +95,14 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="LoggingUnit"/>
       </Unit>
+      <Unit>
+        <Filename Value="editorunit.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="syntaxunit.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

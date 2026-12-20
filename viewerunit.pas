@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Video, Keyboard, Mouse, Math,
-  EventUnit;
+  EventUnit, syntaxunit;
 
 const
   VLine = #179;
@@ -20,7 +20,6 @@ uses
 
 type
   TViewerMode = (vmText, vmHex);
-  THighlighter = (hiNone, hiDiff, hiPascal, hiIni);
 
   { TFileViewer }
 
@@ -39,6 +38,7 @@ type
     FileName: string;
     FStartLine: Integer;
     LineStarts: TList;
+    XOffset: Integer;
     function PollNextKey: TKeyEvent;
     procedure GotMouseEvent(Me: TMouseEvent);
     procedure FormatText;
@@ -102,6 +102,36 @@ begin
 end;
 
 procedure TFileViewer.DrawPascalLine(y: Integer; const Line: string);
+
+  // Zeichnet nur den Teil eines Tokens, der im sichtbaren Fenster [XOffset .. XOffset + ScreenWidth - 1] liegt
+  procedure DrawToken(LinePos: Integer; const Token: string);
+  var
+    ScreenX, CutLeft: Integer;
+    VisiblePart: string;
+  begin
+    ScreenX := (LinePos - 1) - XOffset;
+    VisiblePart := Token;
+
+    // 1. Links abgeschnittener Teil (Token beginnt vor XOffset)
+    if ScreenX < 0 then
+    begin
+      CutLeft := -ScreenX;
+      if CutLeft >= Length(VisiblePart) then
+        Exit; // Token liegt komplett links außerhalb des Bildschirms
+      Delete(VisiblePart, 1, CutLeft);
+      ScreenX := 0;
+    end;
+
+    // 2. Rechts abgeschnittener Teil (Token ragt über ScreenWidth hinaus)
+    if ScreenX >= ScreenWidth then
+      Exit; // Token liegt komplett rechts außerhalb des Bildschirms
+    if ScreenX + Length(VisiblePart) > ScreenWidth then
+      VisiblePart := Copy(VisiblePart, 1, ScreenWidth - ScreenX);
+
+    if VisiblePart <> '' then
+      SetTextA(ScreenX, y, VisiblePart);
+  end;
+
 var
   i, StartIdx, Len: Integer;
   WordBuf: string;
@@ -113,17 +143,21 @@ begin
 
   while i <= Len do
   begin
+    // Frühzeitiger Abbruch: Alles ab hier liegt ohnehin rechts außerhalb des Fensters
+    if (i - 1) - XOffset >= ScreenWidth then
+      Exit;
+
     c := Line[i];
 
-    // 1. one line comment (// ...) -> rest of line is green
+    // 1. Einzeiliger Kommentar (// ...)
     if (c = '/') and (i < Len) and (Line[i + 1] = '/') then
     begin
       FGPen := Green;
-      SetTextA(i - 1, y, Copy(Line, i, Len - i + 1));
+      DrawToken(i, Copy(Line, i, Len - i + 1));
       Exit;
     end;
 
-    // 2. one line block comment ({ ... } oder (* ... *)) -> green, multiline not supported until now
+    // 2. Einzeiliger Block-Kommentar ({ ... } oder (* ... *))
     if (c = '{') or ((c = '(') and (i < Len) and (Line[i + 1] = '*')) then
     begin
       StartIdx := i;
@@ -132,7 +166,7 @@ begin
       begin
         while (i <= Len) and (Line[i] <> '}') do
           Inc(i);
-        if i <= Len then Inc(i); // include '}'
+        if i <= Len then Inc(i);
       end
       else
       begin
@@ -141,11 +175,11 @@ begin
           Inc(i);
         if i < Len then Inc(i, 2) else i := Len + 1;
       end;
-      SetTextA(StartIdx - 1, y, Copy(Line, StartIdx, i - StartIdx));
+      DrawToken(StartIdx, Copy(Line, StartIdx, i - StartIdx));
       Continue;
     end;
 
-    // 3. Strings ('...') -> Cyan
+    // 3. String-Literal ('...')
     if c = '''' then
     begin
       StartIdx := i;
@@ -155,7 +189,6 @@ begin
         if Line[i] = '''' then
         begin
           Inc(i);
-          // double quotation mark ('') in a string -> ignore
           if (i <= Len) and (Line[i] = '''') then
             Inc(i)
           else
@@ -165,11 +198,11 @@ begin
           Inc(i);
       end;
       FGPen := Cyan;
-      SetTextA(StartIdx - 1, y, Copy(Line, StartIdx, i - StartIdx));
+      DrawToken(StartIdx, Copy(Line, StartIdx, i - StartIdx));
       Continue;
     end;
 
-    // 4. numbers (Decimal & Hex with $) -> Magenta / red
+    // 4. Zahlen (Dezimal & Hex mit $)
     if (c in ['0'..'9']) or ((c = '$') and (i < Len) and (Line[i + 1] in ['0'..'9', 'a'..'f', 'A'..'F'])) then
     begin
       StartIdx := i;
@@ -177,11 +210,11 @@ begin
       while (i <= Len) and (Line[i] in ['0'..'9', 'a'..'f', 'A'..'F', '.']) do
         Inc(i);
       FGPen := LightMagenta;
-      SetTextA(StartIdx - 1, y, Copy(Line, StartIdx, i - StartIdx));
+      DrawToken(StartIdx, Copy(Line, StartIdx, i - StartIdx));
       Continue;
     end;
 
-    // 5. keywords and reserved words -> Keywords Yellow, normal reserved words White
+    // 5. Bezeichner / Schlüsselwörter
     if c in ['a'..'z', 'A'..'Z', '_'] then
     begin
       StartIdx := i;
@@ -192,17 +225,21 @@ begin
         FGPen := Yellow
       else
         FGPen := White;
-      SetTextA(StartIdx - 1, y, WordBuf);
+      DrawToken(StartIdx, WordBuf);
       Continue;
     end;
 
-    // 6. everything else (Operators, brackets, spaces) -> gray
-    FGPen := LightGray;
-    ConvertChar(c);
-    SetChar(i - 1, y, c);
+    // 6. Einzelzeichen (Operatoren, Klammern, Leerzeichen)
+    if (i - 1) >= XOffset then
+    begin
+      FGPen := LightGray;
+      ConvertChar(c);
+      SetChar((i - 1) - XOffset, y, c);
+    end;
     Inc(i);
   end;
 end;
+
 
 procedure FileViewer(AFileName: string; ASearch: string = ''; Posi: LongInt = -1);
 begin
@@ -320,11 +357,6 @@ var
   LastSpace: LongInt;
   LineStart: LongInt;
 begin
-  if MemLineLength <> ScreenWidth + 10 then
-  begin
-    MemLineLength := ScreenWidth + 10;
-    MemLine := ReAllocMem(MemLine, MemLineLength);
-  end;
   LineStarts.Clear;
   P := Buffer;
   LineStarts.Add(P);
@@ -342,18 +374,21 @@ begin
         LineStart := i + 1;
       end;
     end;
-    if (i - LineStart >= ScreenWidth - 1) then
+    if not (WithHighlighter and (Highlighter <> hiNone)) then
     begin
-      if LastSpace > 0 then
+      if (i - LineStart >= ScreenWidth - 1) then
       begin
-        LineStarts.Add(@(p[LastSpace + 1]));
-        LineStart := LastSpace + 1;
-        LastSpace := -1
-      end
-      else
-      begin
-        LineStarts.Add(@(p[i]));
-        LineStart := i;
+        if LastSpace > 0 then
+        begin
+          LineStarts.Add(@(p[LastSpace + 1]));
+          LineStart := LastSpace + 1;
+          LastSpace := -1
+        end
+        else
+        begin
+          LineStarts.Add(@(p[i]));
+          LineStart := i;
+        end;
       end;
     end;
   end;
@@ -466,12 +501,15 @@ begin
         end
         else
         begin
-          if WithHighlighter and (Highlighter = hiPascal) then
-            DrawPascalLine(i + 1, s)
+          if WithHighlighter and (Highlighter <> hiNone) then
+          begin
+            DrawHighlightedLine(i + 1, XOffset, s, Highlighter);
+            l := Max(0, Min(Length(s) - XOffset, ScreenWidth));
+          end
           else
           begin
-            SetHighlighterColor(s);
-            SetTextA(0, i + 1, s);
+            SetTextA(0, i + 1, Copy(s, XOffset + 1, ScreenWidth));
+            l := Length(s);
           end;
           //SetTextA(0, i + 1, s);
         end;
@@ -922,30 +960,17 @@ var
   IsASCII: Boolean;
   Ext: string;
 begin
-  MemLineLength := ScreenWidth + 10;
+  MemLineLength := 4096;
   MemLine := AllocMem(MemLineLength);
   //
   FileName := AFilename;
-
+  //
+  XOffset := 0;
   Highlighter := hiNone;
   WithHighlighter := False;
 
-  Ext := LowerCase(ExtractFileExt(AFilename));
-  if (Ext = '.diff') or (Ext = '.patch') then
-  begin
-    Highlighter := hiDiff;
-    WithHighlighter := True;
-  end;
-  if (Ext = '.pas') or (Ext = '.pp') or (Ext = '.lpr') or (Ext = '.dpr') then
-  begin
-    Highlighter := hiPascal;
-    WithHighlighter := True;
-  end;
-  if Ext = '.ini' then
-  begin
-    Highlighter := hiIni;
-    WithHighlighter := True;
-  end;
+  Highlighter := DetectHighlighter(AFileName);
+  WithHighlighter := Highlighter <> hiNone;
 
   LineStarts.Clear;
   Magic[0] := 0;
@@ -1027,12 +1052,28 @@ begin
         kbdRight: begin
           FUntilByte := 0;
           if Mode = vmHex then
-            CurrentByte :=  Min(NumBytes - 1, Int64(CurrentByte) + 1);
+            CurrentByte :=  Min(NumBytes - 1, Int64(CurrentByte) + 1)
+          else
+          begin
+            if WithHighlighter then
+            begin
+              Inc(XOffset);
+              Paint;
+            end;
+          end;
         end;
         kbdLeft: begin
           FUntilByte := 0;
           if Mode = vmHex then
-            CurrentByte := Max(0, Int64(CurrentByte) - 1);
+            CurrentByte := Max(0, Int64(CurrentByte) - 1)
+          else
+          begin
+            if WithHighlighter then
+            begin
+              XOffset := Max(0, XOffset - 1);
+              Paint;
+            end;
+          end;
         end;
         kbdPgUp, $39, $8D00:begin
           FUntilByte := 0;
@@ -1063,6 +1104,7 @@ begin
         $1F13: begin
           if Highlighter <> hiNone then
           begin
+            XOffset := 0;
             WithHighlighter := not WithHighlighter;
             Paint;
           end;
