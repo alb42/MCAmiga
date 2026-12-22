@@ -10,7 +10,7 @@ uses
 
 const
   NumVERSION = '1.1';
-  VERSION = '$VER: MCAmiga 1.1 (09.12.2026)';
+  VERSION = '$VER: MCAmiga 1.1 (22.12.2026)';
 
 type
                 //yes     no,    yes to All    No to all      Abort   None

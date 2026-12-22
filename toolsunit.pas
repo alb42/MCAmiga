@@ -246,13 +246,13 @@ begin
   Result := False;
   AProtection := 0;
   FLock := Lock(PChar(AFileName), ACCESS_READ);
-  if FLock = 0 then
+  if FLock = BPTR(0) then
     Exit;
   try
     FIB := AllocDosObject(DOS_FIB, nil);
     if Assigned(FIB) then
     try
-      if Examine(FLock, FIB) then
+      if Boolean(Examine(FLock, FIB)) then
       begin
         AProtection := FIB^.fib_Protection;
         Result := True;

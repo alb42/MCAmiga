@@ -1400,7 +1400,7 @@ begin
       if GetFileProtection(s, ProtBits) then
       begin
         if AskProtection(s, False, ProtBits) in [mrOK, mrAll] then
-          SetProtection(s, ProtBits);
+          SetProtection(PChar(s), ProtBits);
       end;
     end
     else
