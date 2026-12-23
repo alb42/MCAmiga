@@ -418,12 +418,12 @@ begin
     if y = StartY then
     begin
       Sub := Copy(Lines[y], StartX + 1, Length(Lines[y]));
-      p := Pos(SearchStr, Sub);
+      p := Pos(LowerCase(SearchStr), LowerCase(Sub));
       if p > 0 then
         p := p + StartX;
     end
     else
-      p := Pos(SearchStr, Lines[y]);
+      p := Pos(LowerCase(SearchStr), LowerCase(Lines[y]));
 
     if p > 0 then
     begin

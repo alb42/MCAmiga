@@ -729,7 +729,7 @@ begin
     if i = FromWhere.Y then
       for x := 1 to FromWhere.X - 1 do
         s[x] := #0;
-    p := Pos(SearchString, s);
+    p := Pos(LowerCase(SearchString), LowerCase(s));
     Found := p > 0;
     if Found then
     begin

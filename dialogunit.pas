@@ -1112,8 +1112,10 @@ var
   Key: TKeyEvent;
   c: Char;
   p, i: LongInt;
-  OldName: String;
+  OldName: AnsiString;
+  OldType: Word;
 begin
+  OldType := Video.GetCursorType;
   Paint;
   repeat
     Key := PollNextKey;
@@ -1122,7 +1124,7 @@ begin
       if ButtonsArray[i].Pressed then
       begin
         Result := ButtonsArray[i].Result;
-        SetCursorType(crHidden);
+        SetCursorType(OldType);
         Exit;
       end;
     end;
@@ -1206,7 +1208,7 @@ begin
     end;
     Sleep(25);
   until False;
-  SetCursorType(crHidden);
+  SetCursorType(OldType);
 end;
 
 { TAskQuestion }
