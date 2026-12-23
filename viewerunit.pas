@@ -315,7 +315,7 @@ begin
     SetText(ScreenWidth - Length(s), 0, s);
 
     BGPen := GetColor(BackgroundColor);
-    FGPen := GetColor(FileColor);
+    FGPen := GetColor(TextColor);
     for i := 0 to EndScreen do
     begin
       if i + StartLine < LineStarts.Count then
@@ -771,7 +771,7 @@ begin
       end;
     end
     else
-      FGPen := GetColor(FileColor);
+      FGPen := GetColor(TextColor);
   end;
 end;
 

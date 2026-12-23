@@ -293,7 +293,7 @@ begin
   for i := 0 to EndScreen do
   begin
     BGPen := GetColor(BackgroundColor);
-    FGPen := GetColor(FileColor);
+    FGPen := GetColor(TextColor);
     LineIdx := StartLine + i;
     if LineIdx < Lines.Count then
     begin

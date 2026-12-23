@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, Video;
 
 type
-  TColorIndexes = (BackgroundColor, FileColor, DirColor, AssignColor, SelNActiveColor, SelBackColor, SelFrontColor, BorderColor, SelectedColor, SelectedBGColor);
+  TColorIndexes = (BackgroundColor, FileColor, DirColor, AssignColor, SelNActiveColor, SelBackColor, SelFrontColor, BorderColor, SelectedColor, SelectedBGColor, TextColor);
 
 procedure SetLowColormode(Enable: Boolean);
 function IsLowColorMode: Boolean;
@@ -28,7 +28,8 @@ const
      (LightGray, White),      // SelFrontColor
      (LightGray, Black),      //  BorderColor
      (Yellow, White),         // SelectedColor
-     (Yellow, Black)          // SelectedBGColor
+     (Yellow, Black),         // SelectedBGColor
+     (White, Black)           // TextColor
     );
 
 var
