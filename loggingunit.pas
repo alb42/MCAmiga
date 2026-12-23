@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils;
 
-procedure LogOut(Msg: string);
+procedure LogOut(const Msg: string);
 
 var
   LogEnabled: Boolean = False;
@@ -15,32 +15,36 @@ var
 implementation
 
 var
-  SL: TStringList = nil;
   LogFilename: string;
 
-procedure LogOut(Msg: string);
+procedure LogOut(const Msg: string);
+var
+  F: TextFile;
+  Line: string;
 begin
   if not LogEnabled then
     Exit;
-  if not Assigned(SL) then
-    SL := TStringList.Create;
-  SL.Add(Msg);
-end;
 
-initialization
-  LogFileName := ChangeFileExt(ParamStr(0), '_' + FormatDateTime('YYYYMMDD_hhnnss', Now) + '.log');
-  if not Assigned(SL) then
-    SL := TStringList.Create;
-finalization
-  if LogEnabled then
-  begin
+  if LogFilename = '' then
+    LogFilename := 'PROGDIR:MCAmiga_' + FormatDateTime('YYYYMMDD_hhnnss', Now) + '.log';
+
+  Line := FormatDateTime('hh:nn:ss.zzz', Now) + '  ' + Msg;
+  try
+    AssignFile(F, LogFilename);
+    if FileExists(LogFilename) then
+      Append(F)
+    else
+      Rewrite(F);
     try
-      SL.SaveToFile(LogFilename);
-    except
-      //
+      WriteLn(F, Line);
+      Flush(F);
+    finally
+      CloseFile(F);
     end;
+  except
+    // ignore write exceptions
   end;
-  SL.Free;
+end;
 
 end.
 

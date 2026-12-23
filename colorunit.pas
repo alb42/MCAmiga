@@ -11,6 +11,7 @@ type
   TColorIndexes = (BackgroundColor, FileColor, DirColor, AssignColor, SelNActiveColor, SelBackColor, SelFrontColor, BorderColor, SelectedColor, SelectedBGColor);
 
 procedure SetLowColormode(Enable: Boolean);
+function IsLowColorMode: Boolean;
 function GetColor(ColIdx: TColorIndexes): LongInt;
 
 implementation
@@ -20,10 +21,10 @@ const
   MyColors: array[TColorIndexes] of array[Boolean] of Byte =
     ((Blue, LightGray),       // BackgroundColor
      (Cyan, Black),           // FileColor
-     (White, LightBlue),      // DirColor    // Parent
+     (White, Cyan),           // DirColor    // Parent
      (LightGray, White),      // AssignColor // Drive
-     (LightGray, White),      // SelNActiveColor
-     (Brown, White),          // SelBackColor
+     (LightGray, Black),      // SelNActiveColor
+     (Brown,     Cyan),       // SelBackColor
      (LightGray, White),      // SelFrontColor
      (LightGray, Black),      //  BorderColor
      (Yellow, White),         // SelectedColor
@@ -41,6 +42,11 @@ end;
 function GetColor(ColIdx: TColorIndexes): LongInt;
 begin
   Result := MyColors[ColIdx, LowColorMode];
+end;
+
+function IsLowColorMode: Boolean;
+begin
+  Result := LowColorMode
 end;
 
 end.

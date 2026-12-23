@@ -237,8 +237,6 @@ function AskForHexNumber(AText: string; var HexString: string): Boolean;
 
 // Show help Text
 procedure ShowHelp;
-// Show Viewer Help TExt
-procedure ShowViewHelp;
 // Simple message
 procedure ShowMessage(AText: string);
 // message without button, returns directly, for blocking actions (e.g. starting external program)
@@ -299,38 +297,12 @@ const       //.........1.........2.........3.........4.........5........6.......
              ' Ctrl Cursor Up,Down,Pg Up,9,Pg Down,3 - fast navigation'#13#10 +
              ' Ctrl Cursor Left,Right,Home,7,End,1   - Jump to start/end'#13#10;
 
-// Help Text for the Viewer
-const           //.........1.........2.........3.........4.........5........6.........7
-  HelpViewText = ' ---- Viewer Help -----  '#13#10 +
-                 ' F1         - Help     '#13#10 +
-                 ' F3/F10/ESC - Leave Viewer'#13#10 +
-                 ' F4         - Toggle ASCII and Hex View '#13#10 +
-                 ' F5         - Jump to line or address'#13#10 +
-                 ' F7         - Search'#13#10 +
-                 ' Shift F7   - Search again'#13#10 +
-                 ' Cursor Keys,4,6,8,2                   - navigate in Text/Hex'#13#10  +
-                 ' Ctrl Cursor Up,Down,Pg Up,9,Pg Down,3 - fast navigation'#13#10 +
-                 ' Ctrl Cursor Left,Right,Home,7,End,1   - Jump to start/end'#13#10;
-
 procedure ShowHelp;
 begin
   with TShowMessage.Create do
   begin
     try
       Text := HelpText;
-      Execute;
-    finally
-      Free;
-    end;
-  end;
-end;
-
-procedure ShowViewHelp;
-begin
-  with TShowMessage.Create do
-  begin
-    try
-      Text := HelpViewText;
       Execute;
     finally
       Free;
@@ -914,7 +886,7 @@ end;
 
 function TDoubleProgress.UpdateValue(AValue: LongWord; NText: string): Boolean;
 begin
-  Result := UpdateValue2(AValue, NText, CurValue, Text2);
+  Result := UpdateValue2(AValue, NText, CurValue2, Text2);
 end;
 
 function TDoubleProgress.UpdateValue2(AValue1: LongWord; NText1: string; AValue2: LongWord; NText2: string): Boolean;

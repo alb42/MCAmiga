@@ -5,7 +5,7 @@ unit diffviewerunit;
 interface
 
 uses
-  Classes, SysUtils, Diff, keyboard, Math, dialogunit, FileListUnit;
+  Classes, SysUtils, Diff, keyboard, Math, dialogunit, FileListUnit, Eventunit;
 
 // Help Text for the Viewer
 const           //.........1.........2.........3.........4.........5........6.........7
@@ -59,8 +59,9 @@ type
   end;
 
 implementation
+
 uses
-  Video, eventunit, colorunit;
+  Video, colorunit;
 
 const
   HLine = #196;
@@ -321,11 +322,6 @@ function TDiffViewer.PollNextKey: TKeyEvent;
 //  Me: TMouseEvent;
 begin
   Result := GetNextKeyEvent;
-  if Result = ResizeKey then
-  begin
-    //FormatText;
-    Paint;
-  end;
   //if GetNextMouseEvent(Me) then
   //  GotMouseEvent(Me);
 end;
@@ -355,6 +351,7 @@ begin
   Text2 := nil;
   FSelectedLine := 0;
   Diff := TDiff.Create(nil);
+  ActiveOverlay := Self;
   try
     FS := TFileStream.Create(AFilename1, fmOpenRead);
     Len1 := FS.Size;
@@ -557,7 +554,9 @@ begin
     FreeMem(Text2);
     Diff.Free;
     Diff := nil;
+    FS.Free;
     FS := nil;
+    ActiveOverlay := nil;
   end;
 end;
 

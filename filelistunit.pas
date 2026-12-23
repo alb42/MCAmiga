@@ -83,16 +83,6 @@ type
   // Mouse mode for click and drag (if first one is select, select all on drag)
   TMouseSelMode = (msNone, msSelect, msDeselect);
 
-  { TPaintedClass }
-
-  TPaintedClass = class
-  public
-    constructor Create; virtual;
-    destructor Destroy; override;
-    //
-    procedure Paint; virtual;
-  end;
-
 
   { TFileList }
 
@@ -325,24 +315,6 @@ begin
     ConvertChar(c);
     Result := Result + c;
   end;
-
-end;
-
-{ TPaintedClass }
-
-constructor TPaintedClass.Create;
-begin
-  //
-end;
-
-destructor TPaintedClass.Destroy;
-begin
-  inherited Destroy;
-end;
-
-procedure TPaintedClass.Paint;
-begin
-  //
 end;
 
 { TEntryList }
@@ -1353,7 +1325,7 @@ begin
           Continue;
         cmd := PackCmd + ' a "' + IncludeTrailingPathDelimiter(OtherSide.CurrentPath) + NewName + '" ' + FilenameToPack;
         SL.Clear;
-        SL.Add('cd ' + FCurrentPath);
+        SL.Add('cd "' + FCurrentPath + '"');
         SL.Add(cmd);
         Sl.SaveToFile(TempName);
         //
@@ -1667,6 +1639,7 @@ var
   Size: Int64;
   s: string;
 begin
+  PG := nil;
   FL := TEntryList.Create;
   try
     dirs := 0;
@@ -1732,13 +1705,13 @@ begin
             Inc(NotDeleted);
           end;
         end;
-        PG.Free;
         if NotDeleted > 0 then
           ShowMessage('Cannot delete ' + IntToStr(NotDeleted) + ' files/dirs');
         Update(True);
       end;
     end;
   finally
+    PG.Free;
     FL.Free;
     Update(False);
     OtherSide.Update(False);
@@ -2377,7 +2350,7 @@ begin
                     raise Exception.Create('Copy stopped');
                   WrittenCount := Dest.Write(Buffer^, Count);
                   if WrittenCount <> Count then
-                    raise Exception.Create('fail to write');
+                    raise Exception.Create('Fail to write');
                 until Count = 0;
                 FreeAndNil(Src);
                 FreeAndNil(Dest);
@@ -2386,8 +2359,11 @@ begin
               on E:Exception do
               begin
                 FreeAndNil(Src);
-                FreeAndNil(Dest);
-                DeleteFile(IncludeTrailingPathDelimiter(Target) + ExtractFileName(FL[i].Name));
+                if Assigned(Dest) then
+                begin
+                  FreeAndNil(Dest);
+                  DeleteFile(NewName);
+                end;
                 NotCopied := 1;
                 Msg := E.Message;
                 Break;

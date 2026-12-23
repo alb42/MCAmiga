@@ -24,8 +24,8 @@ const
                  ' F1 - Help         Ctrl+F - Toggle Menu'#13#10 +
                  ' F2 - Save File    Ctrl+c - Copy To Clipboard'#13#10 +
                  ' F3 - Mark Block   Ctrl+v - Paste from Clipboard'#13#10 +
-                 ' F5 - Copy Block   ESC/F10 - Quit Editor'#13#10 +
-                 ' F6 - Move Block   '#13#10 +
+                 ' F5 - Copy Block   Ctrl+s - Highlighter on/off'#13#10 +
+                 ' F6 - Move Block   ESC/F10 - Quit Editor'#13#10 +
                  ' F8 - Delete Block '#13#10 +
                  ' F4 - Goto Line    '#13#10 +
                  ' F7 - Search       Shift+F7 - Search Next'#13#10;
@@ -47,7 +47,7 @@ type
     WithHighlighter: Boolean;
     HasSelection: Boolean;
     IsMarking: Boolean;
-    SelStart, SelEnd: TPoint; // X = 0-basiert (Spalte), Y = 0-basiert (Zeile)
+    SelStart, SelEnd: TPoint; // X = 0-based (Column), Y = 0-based (Line)
     FLeftDown: Boolean;
     function PollNextKey: TKeyEvent;
     procedure GotMouseEvent(Me: TMouseEvent);
@@ -65,7 +65,7 @@ type
     procedure GetNormalizedSelection(out P1, P2: TPoint);
     function GetSelectedText: TStringList;
     procedure InsertBlock(Block: TStringList);
-    procedure DeleteBlock;
+    procedure DeleteBlock(DoPaint: Boolean);
     procedure CopyBlock(DoMove: Boolean);
   public
     constructor Create; override;
@@ -157,7 +157,7 @@ begin
   Iff := AllocIff;
   if Assigned(Iff) then
   begin
-    Iff^.iff_Stream := LongWord(OpenClipboard(ClipUnit));
+    Iff^.iff_Stream := NativeUInt(OpenClipboard(ClipUnit));
     if Iff^.iff_Stream <> 0 then
     begin
       InitIffAsClip(iff);
@@ -188,7 +188,7 @@ constructor TFileEditor.Create;
 begin
   inherited;
   Lines := TStringList.Create;
-  Lines.LineBreak := #10; // Amiga-Standard LF beim Speichern
+  Lines.LineBreak := #10; // Amiga-Standard LF on Saving
   ShowMenu := DefShowMenu;
   CursorX := 0;
   CursorY := 0;
@@ -218,14 +218,14 @@ begin
   else
     VisibleRows := ScreenHeight - 1;
 
-  // Vertikales Scrollen
+  // Vert Scrolling
   if CursorY < StartLine then
     StartLine := CursorY;
   if CursorY >= StartLine + VisibleRows then
     StartLine := CursorY - VisibleRows + 1;
   StartLine := Max(0, StartLine);
 
-  // Horizontales Scrollen
+  // Horiz Scrolling
   if CursorX < XOffset then
     XOffset := CursorX;
   if CursorX >= XOffset + ScreenWidth then
@@ -270,7 +270,7 @@ begin
   if HasSelection then
     GetNormalizedSelection(P1, P2);
 
-  // Kopfzeile
+  // Header line
   BGPen := Cyan;
   FGPen := Black;
   for i := 0 to ScreenWidth - 1 do
@@ -289,11 +289,11 @@ begin
   else
     EndScreen := ScreenHeight - 2;
 
-  // Textbereich
+  // text area
   for i := 0 to EndScreen do
   begin
     BGPen := GetColor(BackgroundColor);
-    FGPen := White;
+    FGPen := GetColor(FileColor);
     LineIdx := StartLine + i;
     if LineIdx < Lines.Count then
     begin
@@ -339,10 +339,11 @@ begin
     end;
   end;
 
+  // menu if any
   if ShowMenu then
     DrawMenu;
 
-  // Hardware-Cursor an aktuelle Position setzen
+  // Show Cursor
   SetCursorPos(CursorX - XOffset, (CursorY - StartLine) + 1);
   UpdateScreen(False);
 end;
@@ -367,11 +368,11 @@ begin
   case AskQuestionAbort('File "' + ExtractFileName(FileName) + '" was modified.'#13#10'Save changes before exit?') of
     mrOK: begin
       SaveFile;
-      Result := not Modified; // Nur beenden, wenn Speichern geklappt hat
+      Result := not Modified;
     end;
-    mrCancel: Result := True; // Verwerfen und beenden
+    mrCancel: Result := True;
     else
-      Result := False; // Abbruch -> im Editor bleiben
+      Result := False;
   end;
   if not Result then
     Paint;
@@ -464,7 +465,7 @@ begin
   end
   else if CursorY > 0 then
   begin
-    // Aktuelle Zeile an die vorherige Zeile anhängen
+    // join current line to last line
     PrevLine := Lines[CursorY - 1];
     CursorX := Length(PrevLine);
     Lines[CursorY - 1] := PrevLine + Lines[CursorY];
@@ -489,7 +490,7 @@ begin
   end
   else if CursorY < Lines.Count - 1 then
   begin
-    // Nächste Zeile an aktuelle Zeile anhängen
+    // join line to next line
     Lines[CursorY] := s + Lines[CursorY + 1];
     Lines.Delete(CursorY + 1);
     Modified := True;
@@ -543,12 +544,12 @@ begin
   end
   else
   begin
-    // Erste Zeile ab P1.X
+    // first line from P1.X
     Result.Add(Copy(Lines[P1.Y], P1.X + 1, Length(Lines[P1.Y])));
-    // Komplette Zeilen dazwischen
+    // all lines in between
     for y := P1.Y + 1 to P2.Y - 1 do
       Result.Add(Lines[y]);
-    // Letzte Zeile bis P2.X
+    // last line until P2.X
     Result.Add(Copy(Lines[P2.Y], 1, P2.X));
   end;
 end;
@@ -582,7 +583,7 @@ begin
   Modified := True;
 end;
 
-procedure TFileEditor.DeleteBlock;
+procedure TFileEditor.DeleteBlock(DoPaint: Boolean);
 var
   P1, P2: TPoint;
   LeftPart, RightPart: string;
@@ -604,19 +605,21 @@ begin
   HasSelection := False;
   IsMarking := False;
   Modified := True;
-  Paint;
+  if DoPaint then
+    Paint;
 end;
 
 procedure TFileEditor.CopyBlock(DoMove: Boolean);
 var
   Block: TStringList;
   P1, P2: TPoint;
+  TargetX, TargetY: Integer;
 begin
   if not HasSelection then
     Exit;
 
   GetNormalizedSelection(P1, P2);
-  // Beim Verschieben darf das Ziel nicht mitten im eigenen Block liegen
+  // moving inside the same block not allowed
   if DoMove and InRange(CursorY, P1.Y, P2.Y) then
   begin
     if (CursorY > P1.Y) and (CursorY < P2.Y) then Exit;
@@ -629,7 +632,7 @@ begin
   try
     if DoMove then
     begin
-      // Falls Ziel hinter dem Block liegt, Cursor-Koordinaten vorab anpassen
+      // if target is behind the cursor... we need to caluclate the new position
       if (CursorY > P2.Y) or ((CursorY = P2.Y) and (CursorX >= P2.X)) then
       begin
         if CursorY = P2.Y then
@@ -641,9 +644,14 @@ begin
         end;
         Dec(CursorY, P2.Y - P1.Y);
       end;
-      DeleteBlock;
+      // DeleteBlock will alter Cursor Position so we save and restore it
+      TargetX := CursorX;
+      TargetY := CursorY;
+      DeleteBlock(False);
+      CursorX := TargetX;
+      CursorY := TargetY;
     end;
-
+    // the actual insert
     InsertBlock(Block);
     HasSelection := False;
     IsMarking := False;
@@ -658,8 +666,6 @@ var
   Me: TMouseEvent;
 begin
   Result := GetNextKeyEvent;
-  if Result = ResizeKey then
-    Paint;
   if GetNextMouseEvent(Me) then
     GotMouseEvent(Me);
 end;
@@ -693,7 +699,7 @@ begin
         4: CopyBlock(False);                            // F5
         5: CopyBlock(True);                             // F6
         6: SearchText;                                  // F7
-        7: DeleteBlock;                                 // F8
+        7: DeleteBlock(True);                           // F8
         9: if CheckQuit then Terminated := True;        // F10
       end;
     end
@@ -733,6 +739,7 @@ var
   st: Byte;
   c: Char;
   Block: TStringList;
+  s: String;
 begin
   FileName := AFileName;
   Lines.Clear;
@@ -747,12 +754,15 @@ begin
   if FileExists(FileName) then
     Lines.LoadFromFile(FileName);
   if Lines.Count = 0 then
-    Lines.Add(''); // Mindestens eine leere Zeile garantieren
+    Lines.Add(''); // Add an empty line makes error checking easier
 
-  FileName := AFileName;
-  Highlighter := DetectHighlighter(FileName);
+  if IsLowColorMode then
+    Highlighter := hiNone
+  else
+    Highlighter := DetectHighlighter(AFileName);
   WithHighlighter := Highlighter <> hiNone;
 
+  ActiveOverlay := Self;
   SetCursorType(crUnderline);
   try
     Paint;
@@ -766,7 +776,7 @@ begin
       begin
         st := GetKeyEventShiftState(Key);
         case (TranslateKeyEvent(Key) and $FFFF) of
-          $2106: begin // Ctrl + F -> Menü umschalten
+          $2106: begin // Ctrl + F -> switch menu
             ShowMenu := not ShowMenu;
             ClearScreen;
             Paint;
@@ -823,7 +833,7 @@ begin
             Paint;
           end;
           kbdF2: SaveFile;
-          kbdF3: begin // Markierung starten/beenden
+          kbdF3: begin // Start end mark
             if not IsMarking then
             begin
               HasSelection := True;
@@ -832,12 +842,12 @@ begin
               SelEnd := SelStart;
             end
             else
-              IsMarking := False; // Markierung bleibt stehen, wandert aber nicht mehr mit
+              IsMarking := False;
             Paint;
           end;
-          kbdF5: CopyBlock(False); // Kopieren
-          kbdF6: CopyBlock(True);  // Verschieben
-          kbdF8: DeleteBlock;      // Löschen
+          kbdF5: CopyBlock(False); // Copy
+          kbdF6: CopyBlock(True);  // Move
+          kbdF8: DeleteBlock(True);// Delete
 
           kbdF4: GoToLineNumber;
           kbdF7: begin
@@ -850,16 +860,21 @@ begin
             if CheckQuit then
               Break;
           end;
-          $2E03: begin  // Ctrl + c
-            // Copy to Clipboard
-            Block := GetSelectedText;
-            try
-              PutTextToClip(0, Block.Text);
-            finally
-              Block.Free;
+          $2E03: begin  // Ctrl + c Copy to System Clipboard
+            if HasSelection then
+            begin
+              Block := GetSelectedText;
+              try
+                s := Block.Text;
+                if Length(s) > 0 then
+                  s := Copy(S, 1, Length(S) - Length(Block.LineBreak));
+                PutTextToClip(0, s);
+              finally
+                Block.Free;
+              end;
             end;
           end;
-          $2f16: begin // Ctrl + V
+          $2f16: begin // Ctrl + V Paste from system clipboard
             Block := TStringList.Create;
             try
               Block.Text := GetTextFromClip(0);
@@ -869,7 +884,7 @@ begin
               Block.Free
             end;
           end;
-          $1F13: begin // Ctrl + S -> Highlighter umschalten
+          $1F13: begin // Ctrl + S -> Highlighter on/off
             if Highlighter <> hiNone then
             begin
               WithHighlighter := not WithHighlighter;
@@ -892,6 +907,7 @@ begin
     until False;
   finally
     SetCursorType(crHidden);
+    ActiveOverlay := nil;
   end;
 end;
 

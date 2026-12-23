@@ -180,10 +180,13 @@ begin
       DefShowMenu := not DefShowMenu;
       LockScreenUpdate;
       ClearScreen;
-      Left.Resize(Rect(0, 0, (ScreenWidth div 2) - 1, ScreenHeight - 1));
-      Right.Resize(Rect((ScreenWidth div 2), 0, ScreenWidth - 1, ScreenHeight - 1));
-      Left.Update(False);
-      Right.Update(False);
+      if Assigned(Left) and Assigned(Right) then
+      begin
+        Left.Resize(Rect(0, 0, (ScreenWidth div 2) - 1, ScreenHeight - 1));
+        Right.Resize(Rect((ScreenWidth div 2), 0, ScreenWidth - 1, ScreenHeight - 1));
+        Left.Update(False);
+        Right.Update(False);
+      end;
       UnLockScreenUpdate;
       UpdateScreen(False);
     end;
@@ -281,6 +284,8 @@ begin
     Video.SetVideoMode(Mode);
     MySize.cx := NewWidth;
     MySize.cy := NewHeight;
+    //
+    LockScreenUpdate;
     // we have a new FAST clearscreen, there for we can do that here
     ClearScreen;
     // let the panels resize
@@ -288,10 +293,22 @@ begin
     begin
       Left.Resize(Rect(0, 0, (ScreenWidth div 2) - 1, ScreenHeight - 1));
       Right.Resize(Rect((ScreenWidth div 2), 0, ScreenWidth - 1, ScreenHeight - 1));
-
-      Left.Update(False);
-      Right.Update(False);
     end;
+    // redrawing
+    if Assigned(ActiveOverlay) then
+    begin
+      ActiveOverlay.Resize;
+    end
+    else
+    begin
+      if Assigned(Left) and Assigned(Right) then
+      begin
+        Left.Update(False);
+        Right.Update(False);
+      end;
+    end;
+    UnLockScreenUpdate;
+    UpdateScreen(False);
   end;
 end;
 
@@ -459,17 +476,19 @@ begin
     if VideoWindow^.WScreen^.RastPort.BitMap^.Depth < 3 then
       SetLowColormode(True);
     // create Main Panels, and link them together
-    Left := TFileList.Create(Rect(0, 0, (ScreenWidth div 2) - 1, ScreenHeight - 1));
-    Right := TFileList.Create(Rect((ScreenWidth div 2), 0, ScreenWidth - 1, ScreenHeight - 1));
-    Left.OtherSide := Right;
-    Right.OtherSide := Left;
-    // src and dest for easier handling
-    Src := Left;
-    Dest := Right;
-    // set the path for both panels -> both will load these and redraw
-    Left.CurrentPath := LeftDefaultPath;
-    Right.CurrentPath := RightDefaultPath;
-
+    if StartMode = smNormal then
+    begin
+      Left := TFileList.Create(Rect(0, 0, (ScreenWidth div 2) - 1, ScreenHeight - 1));
+      Right := TFileList.Create(Rect((ScreenWidth div 2), 0, ScreenWidth - 1, ScreenHeight - 1));
+      Left.OtherSide := Right;
+      Right.OtherSide := Left;
+      // src and dest for easier handling
+      Src := Left;
+      Dest := Right;
+      // set the path for both panels -> both will load these and redraw
+      Left.CurrentPath := LeftDefaultPath;
+      Right.CurrentPath := RightDefaultPath;
+    end;
     // nasty hack to make FullScreen work
     if FullScreen then
     begin
@@ -519,17 +538,17 @@ begin
             FileViewer(ParamStr(2));
           end
           else
-            writeln('MCAmiga viewer usage: ' + ExtractFileName(ParamStr(0)) + ' view <file1>');
+            writeln('MCAmiga viewer usage: ' + ExtractFileName(ParamStr(0)) + ' view <file>');
         end;
       smEdit:
         begin
-          if (ParamCount = 2) and FileExists(ParamStr(2)) then
+          if ParamCount = 2 then
           begin
             UnlockScreenUpdate;
             FileEditor(ParamStr(2));
           end
           else
-            writeln('MCAmiga editor usage: ' + ExtractFileName(ParamStr(0)) + ' edit <file1>');
+            writeln('MCAmiga editor usage: ' + ExtractFileName(ParamStr(0)) + ' edit <file>');
         end;
       else
       begin

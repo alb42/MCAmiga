@@ -8,6 +8,17 @@ uses
   AppWindowUnit,
   Classes, SysUtils, Video, Keyboard, Mouse, Intuition, Math;
 
+{ TPaintedClass }
+type
+  TPaintedClass = class
+  public
+    constructor Create; virtual;
+    destructor Destroy; override;
+    //
+    procedure Paint; virtual;
+    procedure Resize; virtual;
+  end;
+
 type
   TOnKeyPress = procedure(Key: TKeyEvent);
   TOnMouseEvent = procedure(Me: TMouseEvent);
@@ -28,7 +39,7 @@ var
   OnMouseEvent: TOnMouseEvent = nil;
   OnResize: TOnResize = nil;
   OnIdle: TProcedure = nil;
-
+  ActiveOverlay: TPaintedClass = nil;
 implementation
 uses
   FileListUnit;
@@ -170,6 +181,28 @@ end;
 procedure Terminate;
 begin
   Terminated := True;
+end;
+
+{ TPaintedClass }
+
+constructor TPaintedClass.Create;
+begin
+
+end;
+
+destructor TPaintedClass.Destroy;
+begin
+  inherited Destroy;
+end;
+
+procedure TPaintedClass.Paint;
+begin
+
+end;
+
+procedure TPaintedClass.Resize;
+begin
+  Paint;
 end;
 
 end.

@@ -18,6 +18,20 @@ implementation
 uses
   FileListUnit, DialogUnit, toolsunit, colorunit;
 
+// Help Text for the Viewer
+const           //.........1.........2.........3.........4.........5........6.........7
+  HelpViewText = ' ---- Viewer Help -----  '#13#10 +
+                 ' F1         - Help     '#13#10 +
+                 ' F3/F10/ESC - Leave Viewer'#13#10 +
+                 ' F4         - Toggle ASCII and Hex View '#13#10 +
+                 ' F5         - Jump to line or address'#13#10 +
+                 ' F7         - Search'#13#10 +
+                 ' Shift F7   - Search again'#13#10 +
+                 ' Cursor Keys,4,6,8,2                   - navigate in Text/Hex'#13#10  +
+                 ' Ctrl Cursor Up,Down,Pg Up,9,Pg Down,3 - fast navigation'#13#10 +
+                 ' Ctrl Cursor Left,Right,Home,7,End,1   - Jump to start/end'#13#10;
+
+
 type
   TViewerMode = (vmText, vmHex);
 
@@ -60,7 +74,6 @@ type
     procedure FindBinary(SearchString: string; FromWhere: Integer);
     procedure SearchBinaryPosition(Posi: LongInt; Len: LongInt);
     procedure SearchTextPosition(Posi: LongInt; Len: LongInt);
-    procedure DrawPascalLine(y: Integer; const Line: string);
   private
     FromSel, ToSel: TPoint;
     LastTextSearch: string;
@@ -71,175 +84,12 @@ type
     constructor Create; override;
     destructor Destroy; override;
     procedure Paint; override;
+    procedure Resize; override;
 
     procedure Execute(AFilename: string; ASearch: string = ''; Posi: LongInt = -1);
     property StartLine: Integer read FStartLine write SetStartLine;
     property CurrentByte: LongWord read FCurrentByte write SetCurrentByte;
   end;
-
-const
-  PascalKeywords: array[0..39] of string = (
-    'and', 'array', 'begin', 'case', 'class', 'const', 'constructor',
-    'destructor', 'div', 'do', 'downto', 'else', 'end', 'except',
-    'exit', 'finally', 'for', 'function', 'if', 'implementation',
-    'in', 'inherited', 'interface', 'mod', 'nil', 'not', 'of',
-    'or', 'procedure', 'program', 'record', 'repeat', 'then',
-    'to', 'try', 'until', 'uses', 'var', 'while', 'with'
-  );
-
-function IsPascalKeyword(const WordStr: string): Boolean;
-var
-  i: Integer;
-  LowWord: string;
-begin
-  LowWord := LowerCase(WordStr);
-  for i := 0 to High(PascalKeywords) do
-  begin
-    if LowWord = PascalKeywords[i] then
-      Exit(True);
-  end;
-  Result := False;
-end;
-
-procedure TFileViewer.DrawPascalLine(y: Integer; const Line: string);
-
-  // Zeichnet nur den Teil eines Tokens, der im sichtbaren Fenster [XOffset .. XOffset + ScreenWidth - 1] liegt
-  procedure DrawToken(LinePos: Integer; const Token: string);
-  var
-    ScreenX, CutLeft: Integer;
-    VisiblePart: string;
-  begin
-    ScreenX := (LinePos - 1) - XOffset;
-    VisiblePart := Token;
-
-    // 1. Links abgeschnittener Teil (Token beginnt vor XOffset)
-    if ScreenX < 0 then
-    begin
-      CutLeft := -ScreenX;
-      if CutLeft >= Length(VisiblePart) then
-        Exit; // Token liegt komplett links außerhalb des Bildschirms
-      Delete(VisiblePart, 1, CutLeft);
-      ScreenX := 0;
-    end;
-
-    // 2. Rechts abgeschnittener Teil (Token ragt über ScreenWidth hinaus)
-    if ScreenX >= ScreenWidth then
-      Exit; // Token liegt komplett rechts außerhalb des Bildschirms
-    if ScreenX + Length(VisiblePart) > ScreenWidth then
-      VisiblePart := Copy(VisiblePart, 1, ScreenWidth - ScreenX);
-
-    if VisiblePart <> '' then
-      SetTextA(ScreenX, y, VisiblePart);
-  end;
-
-var
-  i, StartIdx, Len: Integer;
-  WordBuf: string;
-  c: Char;
-begin
-  Len := Length(Line);
-  i := 1;
-  BGPen := GetColor(BackgroundColor);
-
-  while i <= Len do
-  begin
-    // Frühzeitiger Abbruch: Alles ab hier liegt ohnehin rechts außerhalb des Fensters
-    if (i - 1) - XOffset >= ScreenWidth then
-      Exit;
-
-    c := Line[i];
-
-    // 1. Einzeiliger Kommentar (// ...)
-    if (c = '/') and (i < Len) and (Line[i + 1] = '/') then
-    begin
-      FGPen := Green;
-      DrawToken(i, Copy(Line, i, Len - i + 1));
-      Exit;
-    end;
-
-    // 2. Einzeiliger Block-Kommentar ({ ... } oder (* ... *))
-    if (c = '{') or ((c = '(') and (i < Len) and (Line[i + 1] = '*')) then
-    begin
-      StartIdx := i;
-      FGPen := Green;
-      if c = '{' then
-      begin
-        while (i <= Len) and (Line[i] <> '}') do
-          Inc(i);
-        if i <= Len then Inc(i);
-      end
-      else
-      begin
-        Inc(i, 2);
-        while (i < Len) and not ((Line[i] = '*') and (Line[i + 1] = ')')) do
-          Inc(i);
-        if i < Len then Inc(i, 2) else i := Len + 1;
-      end;
-      DrawToken(StartIdx, Copy(Line, StartIdx, i - StartIdx));
-      Continue;
-    end;
-
-    // 3. String-Literal ('...')
-    if c = '''' then
-    begin
-      StartIdx := i;
-      Inc(i);
-      while i <= Len do
-      begin
-        if Line[i] = '''' then
-        begin
-          Inc(i);
-          if (i <= Len) and (Line[i] = '''') then
-            Inc(i)
-          else
-            Break;
-        end
-        else
-          Inc(i);
-      end;
-      FGPen := Cyan;
-      DrawToken(StartIdx, Copy(Line, StartIdx, i - StartIdx));
-      Continue;
-    end;
-
-    // 4. Zahlen (Dezimal & Hex mit $)
-    if (c in ['0'..'9']) or ((c = '$') and (i < Len) and (Line[i + 1] in ['0'..'9', 'a'..'f', 'A'..'F'])) then
-    begin
-      StartIdx := i;
-      Inc(i);
-      while (i <= Len) and (Line[i] in ['0'..'9', 'a'..'f', 'A'..'F', '.']) do
-        Inc(i);
-      FGPen := LightMagenta;
-      DrawToken(StartIdx, Copy(Line, StartIdx, i - StartIdx));
-      Continue;
-    end;
-
-    // 5. Bezeichner / Schlüsselwörter
-    if c in ['a'..'z', 'A'..'Z', '_'] then
-    begin
-      StartIdx := i;
-      while (i <= Len) and (Line[i] in ['a'..'z', 'A'..'Z', '0'..'9', '_']) do
-        Inc(i);
-      WordBuf := Copy(Line, StartIdx, i - StartIdx);
-      if IsPascalKeyword(WordBuf) then
-        FGPen := Yellow
-      else
-        FGPen := White;
-      DrawToken(StartIdx, WordBuf);
-      Continue;
-    end;
-
-    // 6. Einzelzeichen (Operatoren, Klammern, Leerzeichen)
-    if (i - 1) >= XOffset then
-    begin
-      FGPen := LightGray;
-      ConvertChar(c);
-      SetChar((i - 1) - XOffset, y, c);
-    end;
-    Inc(i);
-  end;
-end;
-
 
 procedure FileViewer(AFileName: string; ASearch: string = ''; Posi: LongInt = -1);
 begin
@@ -262,11 +112,6 @@ var
   Me: TMouseEvent;
 begin
   Result := GetNextKeyEvent;
-  if Result = ResizeKey then
-  begin
-    FormatText;
-    Paint;
-  end;
   if GetNextMouseEvent(Me) then
     GotMouseEvent(Me);
 end;
@@ -284,7 +129,7 @@ begin
       Len := ScreenWidth div 10;
       case Me.x div Len of
         0:begin //F1
-          ShowViewHelp;
+          ShowMessage(HelpViewText);
           Paint;
         end;
         2,9: Terminated := True; // F3, F10
@@ -470,7 +315,7 @@ begin
     SetText(ScreenWidth - Length(s), 0, s);
 
     BGPen := GetColor(BackgroundColor);
-    FGPen := White;
+    FGPen := GetColor(FileColor);
     for i := 0 to EndScreen do
     begin
       if i + StartLine < LineStarts.Count then
@@ -601,6 +446,12 @@ begin
   if ShowMenu then
     DrawMenu;
   UpdateScreen(False);
+end;
+
+procedure TFileViewer.Resize;
+begin
+  FormatText;
+  Paint;
 end;
 
 procedure TFileViewer.SetCurrentByte(AValue: LongWord);
@@ -867,7 +718,7 @@ var
   s: string;
   Found: Boolean;
 begin
-  if LastTextSearch <> '' then
+  if SearchString = '' then
     Exit;
   FromSel := Point(-1,-1);
   ToSel := Point(-1,-1);
@@ -920,7 +771,7 @@ begin
       end;
     end
     else
-      FGPen := White;
+      FGPen := GetColor(FileColor);
   end;
 end;
 
@@ -958,7 +809,6 @@ var
   Magic: array[0..255] of Byte;
   MaxMagic, i: Integer;
   IsASCII: Boolean;
-  Ext: string;
 begin
   MemLineLength := 4096;
   MemLine := AllocMem(MemLineLength);
@@ -966,12 +816,12 @@ begin
   FileName := AFilename;
   //
   XOffset := 0;
-  Highlighter := hiNone;
-  WithHighlighter := False;
 
-  Highlighter := DetectHighlighter(AFileName);
+  if IsLowColorMode then
+    Highlighter := hiNone
+  else
+    Highlighter := DetectHighlighter(AFileName);
   WithHighlighter := Highlighter <> hiNone;
-
   LineStarts.Clear;
   Magic[0] := 0;
   FS := TFileStream.Create(FileName, fmOpenRead);
@@ -988,155 +838,161 @@ begin
   FS.Read(Buffer^, FS.Size);
   FS.Free;
   IsASCII := True;
-  //
-  if BufferSize > 1024*1024 then
-  begin
-    IsASCII := False
-  end
-  else
-    for i := 0 to MaxMagic - 1 do
+  ActiveOverlay := Self;
+  try
+    //
+    if BufferSize > 1024*1024 then
     begin
-      if not IsASCIIByte(Magic[i]) then
-      begin
-        //writeln('not ASCII ', Magic[i]);
-        IsASCII := False;
-        Break;
-      end;
-    end;
-  if IsASCII then
-  begin
-    FStartLine := 0;
-    FormatText;
-    Paint;
-  end
-  else
-    SwitchMode;
-  //
-  // we got a search pattern
-  if Posi >= 0 then
-  begin
-    if Mode = vmHex then
-      SearchBinaryPosition(Posi, Length(ASearch))
+      IsASCII := False
+    end
     else
-      SearchTextPosition(Posi, Length(ASearch));
-  end;
-
-  Terminated := False;
-  repeat
-    Key := PollNextKey;
-    if Terminated then
-      Break;
-    if Key > 0 then
+      for i := 0 to MaxMagic - 1 do
+      begin
+        if not IsASCIIByte(Magic[i]) then
+        begin
+          //writeln('not ASCII ', Magic[i]);
+          IsASCII := False;
+          Break;
+        end;
+      end;
+    if IsASCII then
     begin
-      st := GetKeyEventShiftState(Key);
-      case (TranslateKeyEvent(Key) and $FFFF) of
-        $2106: begin                                       // Ctrl + f -> toggle visibility of bottom menu
-          ShowMenu := not ShowMenu;
-          ClearScreen;
-          Paint;
-        end;
-        kbdUp: begin
-          FUntilByte := 0;
-          if Mode = vmText then
-            StartLine := StartLine - 1;
-          if Mode = vmHex then
-            CurrentByte := Max(0, Int64(CurrentByte) - NumBytesPerLine);
-        end;
-        kbdDown: begin
-          FUntilByte := 0;
-          if Mode = vmText then
-            StartLine := StartLine + 1;
-          if Mode = vmHex then
-            CurrentByte := Min(NumBytes - 1, Int64(CurrentByte) + NumBytesPerLine);
-        end;
-        kbdRight: begin
-          FUntilByte := 0;
-          if Mode = vmHex then
-            CurrentByte :=  Min(NumBytes - 1, Int64(CurrentByte) + 1)
-          else
-          begin
-            if WithHighlighter then
-            begin
-              Inc(XOffset);
-              Paint;
-            end;
-          end;
-        end;
-        kbdLeft: begin
-          FUntilByte := 0;
-          if Mode = vmHex then
-            CurrentByte := Max(0, Int64(CurrentByte) - 1)
-          else
-          begin
-            if WithHighlighter then
-            begin
-              XOffset := Max(0, XOffset - 1);
-              Paint;
-            end;
-          end;
-        end;
-        kbdPgUp, $39, $8D00:begin
-          FUntilByte := 0;
-          if Mode = vmText then
-            StartLine := StartLine - 10;
-          if Mode = vmHex then
-            CurrentByte := Max(0, CurrentByte - Int64(ScreenHeight) * NumBytesPerLine);
-        end;                                       // pg up -> Move around
-        kbdPgDn, $33, $9100:  begin
-          FUntilByte := 0;
-          if Mode = vmText then
-            StartLine := StartLine + 10;
-          if Mode = vmHex then
-            CurrentByte := Min(NumBytes - 1, CurrentByte + Int64(ScreenHeight) * NumBytesPerLine);
-        end;                                      // pg down -> Move around
-        kbdHome, $37, $7300: begin
-          FUntilByte := 0;
-          FCurrentByte := 0;
-          StartLine := 0;                      // Home -> Move around
-        end;
-        kbdEnd, $31, $7400: begin
-          FUntilByte := 0;
-          if Mode = vmText then
-            StartLine := MaxInt                  // end -> Move around
-          else
-            CurrentByte := NumBytes - 1;
-        end;
-        $1F13: begin
-          if Highlighter <> hiNone then
-          begin
-            XOffset := 0;
-            WithHighlighter := not WithHighlighter;
+      FStartLine := 0;
+      FormatText;
+      Paint;
+    end
+    else
+      SwitchMode;
+    //
+    // we got a search pattern
+    if Posi >= 0 then
+    begin
+      if Mode = vmHex then
+        SearchBinaryPosition(Posi, Length(ASearch))
+      else
+        SearchTextPosition(Posi, Length(ASearch));
+    end;
+
+    Terminated := False;
+    repeat
+      Key := PollNextKey;
+      if Terminated then
+        Break;
+      if Key > 0 then
+      begin
+        st := GetKeyEventShiftState(Key);
+        case (TranslateKeyEvent(Key) and $FFFF) of
+          $2106: begin                                       // Ctrl + f -> toggle visibility of bottom menu
+            ShowMenu := not ShowMenu;
+            ClearScreen;
             Paint;
           end;
-        end;
-        kbdF10,kbdF3: Break;
-        kbdF1: begin ShowViewHelp; Paint; end;
-        kbdF4: SwitchMode;
-        kbdF5: begin
-          FUntilByte := 0;
-          GoToLineNumber;
-        end;
-        kbdF7: begin
-          FUntilByte := 0;
-          if Mode = vmText then
-          begin
-            if st and kbShift <> 0 then
-              FindText(LastTextSearch, Point(FromSel.X + 1, FromSel.Y))
-            else
-              SearchText;
+          kbdUp: begin
+            FUntilByte := 0;
+            if Mode = vmText then
+              StartLine := StartLine - 1;
+            if Mode = vmHex then
+              CurrentByte := Max(0, Int64(CurrentByte) - NumBytesPerLine);
           end;
-          if Mode = vmHex then
-          begin
-            if st and kbShift <> 0 then
-              FindBinary(LastBinSearch, FCurrentByte + 1)
+          kbdDown: begin
+            FUntilByte := 0;
+            if Mode = vmText then
+              StartLine := StartLine + 1;
+            if Mode = vmHex then
+              CurrentByte := Min(NumBytes - 1, Int64(CurrentByte) + NumBytesPerLine);
+          end;
+          kbdRight: begin
+            FUntilByte := 0;
+            if Mode = vmHex then
+              CurrentByte :=  Min(NumBytes - 1, Int64(CurrentByte) + 1)
             else
-              SearchBinary;
+            begin
+              if WithHighlighter then
+              begin
+                Inc(XOffset);
+                Paint;
+              end;
+            end;
+          end;
+          kbdLeft: begin
+            FUntilByte := 0;
+            if Mode = vmHex then
+              CurrentByte := Max(0, Int64(CurrentByte) - 1)
+            else
+            begin
+              if WithHighlighter then
+              begin
+                XOffset := Max(0, XOffset - 1);
+                Paint;
+              end;
+            end;
+          end;
+          kbdPgUp, $39, $8D00:begin
+            FUntilByte := 0;
+            if Mode = vmText then
+              StartLine := StartLine - 10;
+            if Mode = vmHex then
+              CurrentByte := Max(0, CurrentByte - Int64(ScreenHeight) * NumBytesPerLine);
+          end;                                       // pg up -> Move around
+          kbdPgDn, $33, $9100:  begin
+            FUntilByte := 0;
+            if Mode = vmText then
+              StartLine := StartLine + 10;
+            if Mode = vmHex then
+              CurrentByte := Min(NumBytes - 1, CurrentByte + Int64(ScreenHeight) * NumBytesPerLine);
+          end;                                      // pg down -> Move around
+          kbdHome, $37, $7300: begin
+            FUntilByte := 0;
+            FCurrentByte := 0;
+            StartLine := 0;                      // Home -> Move around
+          end;
+          kbdEnd, $31, $7400: begin
+            FUntilByte := 0;
+            if Mode = vmText then
+              StartLine := MaxInt                  // end -> Move around
+            else
+              CurrentByte := NumBytes - 1;
+          end;
+          $1F13: begin
+            if Highlighter <> hiNone then
+            begin
+              XOffset := 0;
+              WithHighlighter := not WithHighlighter;
+              FormatText;
+              Paint;
+            end;
+          end;
+          kbdF10,kbdF3: Break;
+          kbdF1: begin ShowMessage(HelpViewText); Paint; end;
+          kbdF4: SwitchMode;
+          kbdF5: begin
+            FUntilByte := 0;
+            GoToLineNumber;
+          end;
+          kbdF7: begin
+            FUntilByte := 0;
+            if Mode = vmText then
+            begin
+              if st and kbShift <> 0 then
+                FindText(LastTextSearch, Point(FromSel.X + 1, FromSel.Y))
+              else
+                SearchText;
+            end;
+            if Mode = vmHex then
+            begin
+              if st and kbShift <> 0 then
+                FindBinary(LastBinSearch, FCurrentByte + 1)
+              else
+                SearchBinary;
+            end;
           end;
         end;
       end;
-    end;
-    Sleep(25);
-  until (Key and $ff00) = $0100;
+      Sleep(25);
+    until (Key and $ff00) = $0100;
+  finally
+    ActiveOverlay := nil;
+  end;
 end;
 
 end.

@@ -153,6 +153,7 @@ var
   CDir: TArchiveDir;
   AE: TArchiveEntry;
   SizeText: string;
+  NamePos: SizeInt;
 begin
   AD.Entries.Clear;
   //
@@ -184,10 +185,11 @@ begin
       writeln(SL.Text);
       Exit;
     end;
-    CurPos := CurPos + 2;
-    if Pos('Original', SL[CurPos]) < 0 then
+    CurPos := CurPos + 2; // jump over header
+    NamePos := Pos('Name', SL[CurPos]);
+    if (Pos('Original', SL[CurPos]) <= 0) or (NamePos = 0) then
     begin
-      writeln('Original not found');
+      writeln('Original/Name not found');
       writeln(SL.Text);
       Exit;
     end;
@@ -205,7 +207,7 @@ begin
         CurPos := CurPos + 1;
         Continue;
       end;
-      AFName := Parts[Parts.Count - 1];
+      AFName := Trim(Copy(SL[CurPos], NamePos, Length(SL[CurPos])));
       SizeText := Parts[0];
       IsDir := AFName[Length(AFName)] = '/';
       //writeln('check "', AFName + '"', IsDir);
@@ -533,7 +535,7 @@ begin
       Exit;
     end;
     {$ifdef AROS}
-    if Pos('SIZE', SL[CurPos]) < 0 then
+    if Pos('SIZE', SL[CurPos]) <= 0 then
     begin
       writeln('Original not found');
       writeln(SL.Text);
@@ -541,7 +543,7 @@ begin
     end;
     {$else}
     CurPos := CurPos + 1;
-    if Pos('Original', SL[CurPos]) < 0 then
+    if Pos('Original', SL[CurPos]) <= 0 then
     begin
       writeln('Size not found');
       writeln(SL.Text);
@@ -664,7 +666,7 @@ begin
     FreeAndNil(DFile);
     //
     SL := TStringList.Create;
-    SL.Add('cd ' + TempName);
+    SL.Add('cd "' + TempName + '"');
     SL.Add('c:lha -x1 a "' + FArchiveName + '" "' + FilePathInArchive + '"');
     SL.SaveToFile(IncludeTrailingPathDelimiter(TempName) + 'cmdadd');
     FreeAndNil(SL);
