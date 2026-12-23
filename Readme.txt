@@ -88,8 +88,8 @@ Tooltypes:
 
 VIEWER=   Viewer for F3, Empty = internal viewer
 VIEWER2=  Viewer for Shift F3, Empty = internal viewer
-EDITOR=   Editor for F4
-EDITOR2=  Editor for Shift F4
+EDITOR=   Editor for F4, Empty = internal editor
+EDITOR2=  Editor for Shift F4, Empty = internal editor
 
 LEFT=     Startup path for left panel
 RIGHT=    Startup path for right panel
@@ -118,6 +118,8 @@ Command-Line:
 you can directly start the text viewer and the file comparison from shell
 for the viewer start with:
 MCAmiga view file
+for the editor start with
+MCAmiga edit file
 for a file comparison start with:
 MCAmiga diff file1 file2
 
@@ -125,6 +127,13 @@ MCAmiga diff file1 file2
 
 History:
 ########
+
+1.1
+- Editor included, inclusive Highlighter
+- C Highlighter
+- Bugfixes for files with spaces in LZX archives
+- better lowcolor (4 color) mode
+- faster resize (prevent multiple redraws)
 
 1.0
 - Pascal Highlighter for viewer

@@ -15,6 +15,7 @@ mkdir Release/MCAmiga/C
 cp mc Release/MCAmiga/C/mc
 cp mcview Release/MCAmiga/C/mcview
 cp mcdiff Release/MCAmiga/C/mcdiff
+cp mcedit Release/MCAmiga/C/mcedit
 
 
 rm -f MCAmiga
